@@ -10,9 +10,20 @@ An unofficial WebXR visualizer for the guided meditation *The Box*. It follows t
 2. Sideload it with Meta Quest Developer Hub, SideQuest, or `adb install -r TheBoxVR-x.y.z.apk` (developer mode must be on).
 3. Open **The Box VR** from *Unknown sources* in your library. It opens as a window: tap **Load MP3**, choose the recording, then **Enter VR**.
 
+### In VR
+
+| Control | Action |
+|---|---|
+| **A** or **X** | Captions on / off |
+| **B** or **Y** | Pause / play |
+| Thumbstick left / right | Skip back / forward 30 s |
+| Pinch (hand tracking) | Captions on / off |
+
+On screen, the **C** key also toggles captions.
+
 ### Captions
 
-Tap **Load captions** and choose a `transcript.json`, a list of `{"start": seconds, "end": seconds, "text": "..."}`. Captions appear as outlined, see-through text at the bottom of the screen, and inside VR as a panel that stays low in your view. **Captions on/off** toggles them. Like the audio, the file is remembered on the device. No transcript is included in this repo.
+Tap **Load captions** and choose a `transcript.json`, a list of `{"start": seconds, "end": seconds, "text": "..."}`. Captions appear as outlined, see-through text at the bottom of the screen, and inside VR as a panel that floats low in your view and eases after your gaze. **Captions on/off** toggles them. Like the audio, the file is remembered on the device. No transcript is included in this repo.
 
 The APK wraps the hosted web app (GitHub Pages), so it needs an internet connection.
 

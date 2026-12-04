@@ -160,9 +160,17 @@ $('tx').addEventListener('change', async e => {
   try { const list = JSON.parse(await f.text()); useCaps(list); idb('readwrite', st => st.put(list, 'captions')).catch(() => {}); } catch { useCaps([]); }
 });
 idb('readonly', st => st.get('captions')).then(v => { if (v && !caps.length) useCaps(v); }).catch(() => {});
-$('capBtn').addEventListener('click', () => {
+function toggleCaptions() {
+  if (!caps.length) { toast('No captions loaded'); return; }
   capsOn = !capsOn; $('capBtn').setAttribute('aria-pressed', capsOn); $('capBtn').textContent = capsOn ? 'Captions on' : 'Captions off'; lastCap = -2;
-});
+  toast(capsOn ? 'Captions on' : 'Captions off');
+}
+function togglePlay() {
+  if (!hasAudio) return;
+  if (aud.paused) { startAudio(); toast('Playing'); } else { aud.pause(); toast('Paused'); }
+}
+$('capBtn').addEventListener('click', toggleCaptions);
+addEventListener('keydown', e => { if (e.key === 'c' || e.key === 'C') toggleCaptions(); });
 function ensureAudioGraph() {
   if (actx) return;
   try {
@@ -192,6 +200,7 @@ $('seek').addEventListener('input', e => seek(+e.target.value));
 $('phases').addEventListener('click', e => { const li = e.target.closest('li'); if (li) seek(K[+li.dataset.i].t + .5); });
 
 // ---------- 3D ----------
+const clock = new THREE.Clock();
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
@@ -269,20 +278,60 @@ $('vr').addEventListener('click', async () => {
   try {
     const s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures: ['local-floor']});
     await renderer.xr.setSession(s); startAudio();
+    setTimeout(() => toast('A / X: captions    B / Y: pause    stick: skip 30 s', 7), 1500);
+    // hand tracking has no buttons: a pinch toggles captions
+    s.addEventListener('select', e => { if (!e.inputSource.gamepad || e.inputSource.hand) toggleCaptions(); });
     s.addEventListener('end', () => { aud.pause(); $('card').classList.remove('min'); resize(); });
   } catch (err) { $('note').textContent = 'Could not start VR: ' + err.message; }
 });
 
 // ---------- loop ----------
-// VR caption panel: outlined text drawn on a canvas, fixed to the head, below the line of sight
-const capCanvas = document.createElement('canvas'); capCanvas.width = 2048; capCanvas.height = 384;
-const capCtx = capCanvas.getContext('2d'), capTex = new THREE.CanvasTexture(capCanvas);
-capTex.colorSpace = THREE.SRGBColorSpace;
-const capMat = new THREE.MeshBasicMaterial({map: capTex, transparent: true, opacity: 0, depthTest: false, depthWrite: false});
-const capMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, .45), capMat);
-capMesh.position.set(0, -.62, -2.2); capMesh.rotation.x = .18; capMesh.renderOrder = 999; capMesh.visible = false;
-camera.add(capMesh); scene.add(camera);
-let capTarget = 0, lastXR = false;
+// VR caption panel: outlined, see-through text low in view. It floats in the world and
+// eases after your gaze (rather than being glued to the head), which is easier on the eyes.
+function textPanel(w, h, cw, ch) {
+  const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshBasicMaterial({map: tex, transparent: true, opacity: 0, depthTest: false, depthWrite: false});
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  mesh.renderOrder = 999; mesh.visible = false; scene.add(mesh);
+  return {cv, ctx: cv.getContext('2d'), tex, mat, mesh};
+}
+const cap = textPanel(2.4, .45, 2048, 384), capCanvas = cap.cv, capCtx = cap.ctx, capTex = cap.tex, capMat = cap.mat, capMesh = cap.mesh;
+const tip = textPanel(1.6, .16, 1600, 160);
+let capTarget = 0, lastXR = false, tipUntil = 0;
+function outlineText(c, l, x, y, halo, line) {
+  c.strokeStyle = 'rgba(0,0,0,.3)'; c.lineWidth = halo; c.strokeText(l, x, y);      // faint halo, keeps edges readable on the gold bloom
+  c.fillStyle = 'rgba(255,255,255,.1)'; c.fillText(l, x, y);                       // almost clear fill: the scene shows through
+  c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = line; c.strokeText(l, x, y); // the outline itself
+}
+function toast(msg, secs = 2.5) {
+  const c = tip.ctx, W = tip.cv.width, H = tip.cv.height;
+  c.clearRect(0, 0, W, H); c.font = '600 72px Figtree, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+  outlineText(c, msg, W / 2, H / 2, 10, 3); tip.tex.needsUpdate = true;
+  tipUntil = clock.elapsedTime + secs;
+}
+// follow the gaze lazily: target sits in front of you, below eye level
+const headP = new THREE.Vector3(), fwd = new THREE.Vector3(), goal = new THREE.Vector3();
+function follow(p, dist, drop, dt, first) {
+  camera.getWorldPosition(headP); camera.getWorldDirection(fwd); fwd.y = 0;
+  if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1); fwd.normalize();
+  goal.copy(headP).addScaledVector(fwd, dist); goal.y = headP.y - drop;
+  if (first) p.mesh.position.copy(goal); else p.mesh.position.lerp(goal, Math.min(1, dt * 1.6));
+  p.mesh.lookAt(headP);
+}
+// controllers: A/X captions, B/Y pause, thumbstick left/right skips 30 s
+const held = {};
+function pollPads(session) {
+  for (const src of session.inputSources) {
+    const g = src.gamepad; if (!g) continue;
+    const k = src.handedness, b = g.buttons, h = held[k] || (held[k] = {});
+    const press = (i, fn) => { const on = !!(b[i] && b[i].pressed); if (on && !h[i]) fn(); h[i] = on; };
+    press(4, toggleCaptions); press(5, togglePlay);
+    const x = g.axes[2] || 0, dir = x > .75 ? 1 : x < -.75 ? -1 : 0;
+    if (dir && !h.stick) { seek(Math.max(0, Math.min(DUR, now() + dir * 30))); toast(dir > 0 ? '+30 s' : '−30 s', 1.2); }
+    h.stick = dir;
+  }
+}
 function drawCaption(text) {
   const c = capCtx, W = capCanvas.width, H = capCanvas.height;
   c.clearRect(0, 0, W, H);
@@ -293,13 +342,11 @@ function drawCaption(text) {
   const shown = lines.slice(-2), lh = 128, y0 = H / 2 - (shown.length - 1) * lh / 2;
   shown.forEach((l, i) => {
     const y = y0 + i * lh;
-    c.strokeStyle = 'rgba(0,0,0,.45)'; c.lineWidth = 14; c.strokeText(l, W / 2, y);   // soft halo for contrast
-    c.fillStyle = 'rgba(255,255,255,.14)'; c.fillText(l, W / 2, y);                 // faint see-through fill
-    c.strokeStyle = 'rgba(255,255,255,.92)'; c.lineWidth = 4; c.strokeText(l, W / 2, y); // the outline itself
+    outlineText(c, l, W / 2, y, 12, 3.5);
   });
   capTex.needsUpdate = true;
 }
-const clock = new THREE.Clock(); let level = 0, lastCap = -1, lastPh = -1;
+let level = 0, lastCap = -1, lastPh = -1, wasXR = false;
 const B = new THREE.Vector3(), tmp = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(.1, clock.getDelta()), T = clock.elapsedTime;
@@ -347,10 +394,17 @@ renderer.setAnimationLoop(() => {
     const text = ci >= 0 ? caps[ci].text : '';
     $('cap').classList.toggle('on', !!text && !inXR); if (text) $('cap').textContent = text;
     if (text) drawCaption(text);
-    capTarget = text && inXR ? .9 : 0;
+    capTarget = text && inXR ? .85 : 0;
   }
   capMat.opacity += (capTarget - capMat.opacity) * Math.min(1, dt * 3);
   capMesh.visible = capMat.opacity > .01;
+  const tipT = inXR && T < tipUntil ? .85 : 0;
+  tip.mat.opacity += (tipT - tip.mat.opacity) * Math.min(1, dt * 4); tip.mesh.visible = tip.mat.opacity > .01;
+  if (inXR) {
+    follow(cap, 2.2, .55, dt, !wasXR); follow(tip, 2.2, .25, dt, !wasXR);
+    const ses = renderer.xr.getSession(); if (ses) pollPads(ses);
+  }
+  wasXR = inXR;
   renderer.render(scene, camera);
 });
 }
