@@ -7,6 +7,18 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#05050c">
 <link rel="icon" href="icon-192.png">
+<script>
+// Ask for VR at once. Launching the installed Quest app counts as the user's tap, but only
+// for a moment, so this cannot wait for the 3D library. In a normal browser tab there is
+// no tap yet, the request is simply refused, and the page waits for Enter VR instead.
+window.__xrEarly = (function () {
+  try {
+    if (!navigator.xr || window.self !== window.top) return Promise.resolve(null);
+    return navigator.xr.requestSession('immersive-vr', {optionalFeatures: ['local-floor', 'hand-tracking']})
+      .catch(function (e) { window.__xrEarlyErr = e; return null; });
+  } catch (e) { window.__xrEarlyErr = e; return Promise.resolve(null); }
+})();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -184,8 +196,11 @@ function ensureAudioGraph() {
     src.connect(analyser); analyser.connect(actx.destination);
   } catch { analyser = null; }
 }
+let audioBlocked = false;
 async function startAudio() {
-  ensureAudioGraph(); try { await actx.resume(); await aud.play(); } catch {}
+  ensureAudioGraph();
+  try { await actx.resume(); await aud.play(); audioBlocked = false; }
+  catch { audioBlocked = true; if (renderer && renderer.xr.isPresenting) toast('Press any button to start the audio', 8); }
   $('card').classList.add('min');
 }
 $('play').addEventListener('click', () => {
@@ -307,11 +322,11 @@ xrSupported.then(ok => {
     $('note').style.fontSize = '16px'; $('card').scrollTop = 0;
   }
 });
-async function enterVR() {
+async function enterVR(early) {
   if (renderer.xr.isPresenting) return;
   showDiag('last', 'starting VR…');
   try {
-    const s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures: ['local-floor', 'hand-tracking']});
+    const s = early || await navigator.xr.requestSession('immersive-vr', {optionalFeatures: ['local-floor', 'hand-tracking']});
     try { await renderer.xr.setSession(s); }
     catch (e) { renderer.xr.setReferenceSpaceType('local'); await renderer.xr.setSession(s); }   // no floor tracking: fall back
     showDiag('last', 'in VR');
@@ -321,7 +336,7 @@ async function enterVR() {
       else notice('No audio on this headset yet.\nOpen kikerkov.github.io/the-box-vr in the Browser app, tap Load MP3 (and Load captions), then reopen The Box VR.');
     }, 1500);
     // hand tracking has no buttons: a pinch toggles captions
-    s.addEventListener('select', e => { if (!e.inputSource.gamepad || e.inputSource.hand) toggleCaptions(); });
+    s.addEventListener('select', e => { if (audioBlocked && hasAudio) { audioBlocked = false; startAudio(); return; } if (!e.inputSource.gamepad || e.inputSource.hand) toggleCaptions(); });
     s.addEventListener('end', () => { aud.pause(); $('card').classList.remove('min'); showDiag('last', 'left VR'); resize(); });
   } catch (err) {
     $('card').classList.remove('min');
@@ -329,8 +344,12 @@ async function enterVR() {
     $('note').textContent = inQuestApp ? 'Tap Enter VR to start.' : 'Could not start VR. Check the gold status line above.';
   }
 }
-$('vr').addEventListener('click', enterVR);
-if (inQuestApp) Promise.all([audioReady, capsReady, xrSupported]).then(() => { if (navigator.xr) enterVR(); });
+$('vr').addEventListener('click', () => enterVR());
+window.__xrEarly.then(async early => {
+  if (!early) { if (window.__xrEarlyErr) showDiag('last', 'waiting for Enter VR'); return; }
+  await Promise.all([audioReady, capsReady]);   // quick: reads the remembered files
+  enterVR(early);
+});
 
 // ---------- loop ----------
 // VR caption panel: outlined, see-through text low in view. It floats in the world and
@@ -383,6 +402,7 @@ function pollPads(session) {
     const g = src.gamepad; if (!g) continue;
     const k = src.handedness, b = g.buttons, h = held[k] || (held[k] = {});
     const press = (i, fn) => { const on = !!(b[i] && b[i].pressed); if (on && !h[i]) fn(); h[i] = on; };
+    if (audioBlocked && hasAudio && b.some(x => x && x.pressed)) { audioBlocked = false; startAudio(); }
     press(4, toggleCaptions); press(5, togglePlay);
     const x = g.axes[2] || 0, dir = x > .75 ? 1 : x < -.75 ? -1 : 0;
     if (dir && !h.stick) { seek(Math.max(0, Math.min(DUR, now() + dir * 30))); toast(dir > 0 ? '+30 s' : '−30 s', 1.2); }
