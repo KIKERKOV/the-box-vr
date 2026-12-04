@@ -283,6 +283,13 @@ const xrSupported = navigator.xr ? navigator.xr.isSessionSupported('immersive-vr
 const diag = {xr: navigator.xr ? 'WebXR yes' : 'no WebXR', vr: 'checking VR…', where: inQuestApp ? 'Quest app' : 'browser tab', last: ''};
 function showDiag(k, v) { if (k) diag[k] = v; $('diag').textContent = [diag.xr, diag.vr, diag.where, diag.last].filter(Boolean).join(' · '); }
 showDiag();
+// Inside another page's frame (for example the claude.ai viewer) the browser does not let the page start VR
+let framed = false; try { framed = window.self !== window.top; } catch { framed = true; }
+const HOME = 'https://kikerkov.github.io/the-box-vr/';
+if (framed) {
+  showDiag('where', 'inside another page: VR is blocked here');
+  $('note').innerHTML = 'VR can\'t start inside this viewer. On the Quest, open <a href="' + HOME + '" target="_blank" rel="noopener" style="color:var(--gold)">kikerkov.github.io/the-box-vr</a> in the Browser app, or launch the installed The Box VR app.';
+}
 xrSupported.then(ok => {
   xrOK = ok === true;
   showDiag('vr', ok === true ? 'VR supported' : 'VR reported ' + (ok === false ? 'unsupported' : ok));
