@@ -51,9 +51,19 @@ jobs:
         with:
           node-version: '20'
 
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'tools platform-tools build-tools;34.0.0 platforms;android-32'
+      - name: Android SDK (preinstalled on the runner)
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKM=$(ls -d "$SDK"/cmdline-tools/latest/bin/sdkmanager "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          echo "sdkmanager: $SDKM"
+          # cmdline-tools wants a recent JDK; use the runner's newest one for it
+          SDK_JAVA="${JAVA_HOME_21_X64:-$JAVA_HOME}"
+          yes | JAVA_HOME="$SDK_JAVA" sudo -E "$SDKM" --licenses >/dev/null || true
+          JAVA_HOME="$SDK_JAVA" sudo -E "$SDKM" --install "build-tools;34.0.0" "platforms;android-32" "platform-tools" | tail -3
+          # Bubblewrap checks for a bin/ (or tools/) folder in the SDK root
+          [ -d "$SDK/bin" ] || [ -d "$SDK/tools" ] || { sudo mkdir -p "$SDK/bin"; sudo ln -s "$SDKM" "$SDK/bin/sdkmanager"; }
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          ls "$SDK/build-tools"
 
       - name: Install Meta Quest Bubblewrap
         run: |
