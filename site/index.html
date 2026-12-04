@@ -299,6 +299,13 @@ xrSupported.then(ok => {
   // Some Quest windows under-report support, so the button always lets you try
   $('vr').disabled = false;   // works without audio too: the visuals then run in real time, silently
   if (!xrOK) $('vr').textContent = 'Try Enter VR';
+  // Opened as a flat app window where the headset refuses VR: this is the old windowed (2D) build
+  if (!xrOK && inQuestApp && !framed) {
+    $('note').innerHTML = '<b style="color:var(--gold)">This is the old windowed version of the app, which the Quest does not let into VR.</b> '
+      + 'Uninstall The Box VR, then install the latest from <a style="color:var(--gold)" href="https://github.com/KIKERKOV/the-box-vr/releases/latest/download/TheBoxVR.apk">TheBoxVR.apk</a>. '
+      + 'The new one opens straight into VR. Your audio and captions stay remembered.';
+    $('note').style.fontSize = '16px'; $('card').scrollTop = 0;
+  }
 });
 async function enterVR() {
   if (renderer.xr.isPresenting) return;
