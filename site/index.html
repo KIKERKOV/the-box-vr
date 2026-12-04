@@ -31,7 +31,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 <canvas id="c"></canvas>
 
 <style>
-#card{position:fixed;left:max(3vw,12px);bottom:max(3vw,12px);width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:var(--card);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:20px;padding:24px}
+#card{position:fixed;z-index:1;left:max(3vw,12px);bottom:max(3vw,12px);width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:var(--card);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:20px;padding:24px}
 #card h1{font:500 clamp(32px,5vw,44px)/1.05 "Cormorant Garamond",serif;margin:0 0 6px;text-wrap:balance}
 #card p{margin:0 0 14px;color:var(--dim);font-size:15px}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
@@ -53,7 +53,8 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
     <p>A WebXR space that follows the meditation: the walls of the box dissolve, awareness widens into endless space, then a distant light of the future you draws close.</p>
     <div class="row">
       <label class="btn">Load MP3<input type="file" id="mp3" accept="audio/*"></label>
-      <label class="btn">Captions (optional)<input type="file" id="tx" accept=".json,application/json"></label>
+      <label class="btn">Load captions<input type="file" id="tx" accept=".json,application/json"></label>
+      <button id="capBtn" aria-pressed="true" disabled>Captions on</button>
     </div>
     <div class="file" id="fname">No audio loaded. You can still preview the visuals at 30× speed.</div>
   </div>
@@ -69,8 +70,10 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 </section>
 
 <style>
-#cap{position:fixed;left:50%;bottom:max(5vh,24px);transform:translateX(-50%);max-width:min(720px,90vw);text-align:center;font:500 clamp(20px,2.6vw,28px)/1.3 "Cormorant Garamond",serif;color:var(--ink);text-shadow:0 2px 18px #000;opacity:0;transition:opacity .8s;pointer-events:none}
-@media(max-width:600px){#cap{bottom:auto;top:16px}}
+/* Captions: outlined letters with a faint see-through fill and a soft dark halo, so they stay readable on both the black void and the gold bloom */
+#cap{position:fixed;left:50%;bottom:max(6vh,28px);transform:translateX(-50%);width:max-content;max-width:min(860px,92vw);text-align:center;font:600 clamp(26px,3.4vw,40px)/1.25 Figtree,system-ui,sans-serif;letter-spacing:.01em;color:rgba(255,255,255,.12);-webkit-text-stroke:1.4px rgba(255,255,255,.88);paint-order:stroke fill;text-shadow:0 0 14px rgba(0,0,0,.55),0 0 2px rgba(0,0,0,.6);opacity:0;transition:opacity .9s;pointer-events:none;z-index:0}
+#cap.on{opacity:.9}
+@media (prefers-contrast:more){#cap{color:rgba(255,255,255,.35);-webkit-text-stroke-width:2px}}
 </style>
 <div id="cap" aria-live="polite"></div>
 
@@ -146,9 +149,19 @@ $('mp3').addEventListener('change', e => {
   idb('readwrite', st => st.put({blob: f, name: f.name}, 'audio')).catch(() => {});
 });
 idb('readonly', st => st.get('audio')).then(v => { if (v && v.blob && !hasAudio) useAudio(v.blob, v.name, true); }).catch(() => {});
+// Captions: a transcript.json of {start, end, text}. Kept on this device like the audio.
+let capsOn = true;
+function useCaps(list) {
+  caps = Array.isArray(list) ? list.filter(c => typeof c.start === 'number' && typeof c.text === 'string') : [];
+  $('capBtn').disabled = !caps.length; lastCap = -2;
+}
 $('tx').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { caps = JSON.parse(await f.text()).filter(c => typeof c.start === 'number'); } catch { caps = []; }
+  try { const list = JSON.parse(await f.text()); useCaps(list); idb('readwrite', st => st.put(list, 'captions')).catch(() => {}); } catch { useCaps([]); }
+});
+idb('readonly', st => st.get('captions')).then(v => { if (v && !caps.length) useCaps(v); }).catch(() => {});
+$('capBtn').addEventListener('click', () => {
+  capsOn = !capsOn; $('capBtn').setAttribute('aria-pressed', capsOn); $('capBtn').textContent = capsOn ? 'Captions on' : 'Captions off'; lastCap = -2;
 });
 function ensureAudioGraph() {
   if (actx) return;
@@ -261,6 +274,31 @@ $('vr').addEventListener('click', async () => {
 });
 
 // ---------- loop ----------
+// VR caption panel: outlined text drawn on a canvas, fixed to the head, below the line of sight
+const capCanvas = document.createElement('canvas'); capCanvas.width = 2048; capCanvas.height = 384;
+const capCtx = capCanvas.getContext('2d'), capTex = new THREE.CanvasTexture(capCanvas);
+capTex.colorSpace = THREE.SRGBColorSpace;
+const capMat = new THREE.MeshBasicMaterial({map: capTex, transparent: true, opacity: 0, depthTest: false, depthWrite: false});
+const capMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, .45), capMat);
+capMesh.position.set(0, -.62, -2.2); capMesh.rotation.x = .18; capMesh.renderOrder = 999; capMesh.visible = false;
+camera.add(capMesh); scene.add(camera);
+let capTarget = 0, lastXR = false;
+function drawCaption(text) {
+  const c = capCtx, W = capCanvas.width, H = capCanvas.height;
+  c.clearRect(0, 0, W, H);
+  c.font = '600 104px Figtree, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+  const words = text.split(/\s+/), lines = []; let cur = '';
+  for (const w of words) { const n = cur ? cur + ' ' + w : w; if (c.measureText(n).width > W * .92 && cur) { lines.push(cur); cur = w; } else cur = n; }
+  if (cur) lines.push(cur);
+  const shown = lines.slice(-2), lh = 128, y0 = H / 2 - (shown.length - 1) * lh / 2;
+  shown.forEach((l, i) => {
+    const y = y0 + i * lh;
+    c.strokeStyle = 'rgba(0,0,0,.45)'; c.lineWidth = 14; c.strokeText(l, W / 2, y);   // soft halo for contrast
+    c.fillStyle = 'rgba(255,255,255,.14)'; c.fillText(l, W / 2, y);                 // faint see-through fill
+    c.strokeStyle = 'rgba(255,255,255,.92)'; c.lineWidth = 4; c.strokeText(l, W / 2, y); // the outline itself
+  });
+  capTex.needsUpdate = true;
+}
 const clock = new THREE.Clock(); let level = 0, lastCap = -1, lastPh = -1;
 const B = new THREE.Vector3(), tmp = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
@@ -300,11 +338,19 @@ renderer.setAnimationLoop(() => {
 
   $('clock').textContent = fmt(t) + ' / ' + fmt(DUR); $('seek').value = t;
   if (p.i !== lastPh) { lastPh = p.i; $('phaseName').textContent = p.n; document.querySelectorAll('#phases li').forEach(li => li.classList.toggle('on', +li.dataset.i === p.i)); }
-  if (caps.length && !renderer.xr.isPresenting) {
-    let ci = -1; for (let i = 0; i < caps.length && caps[i].start <= t; i++) ci = i;
-    const show = ci >= 0 && t < caps[ci].end + 3;
-    if (ci !== lastCap || !show) { lastCap = show ? ci : -1; $('cap').style.opacity = show ? 1 : 0; if (show) $('cap').textContent = caps[ci].text; }
+  // captions: on screen as HTML, in the headset as a head-locked panel low in view
+  let ci = -1;
+  if (caps.length && capsOn) { for (let i = 0; i < caps.length && caps[i].start <= t; i++) ci = i; if (ci >= 0 && t > caps[ci].end + 3) ci = -1; }
+  const inXR = renderer.xr.isPresenting;
+  if (ci !== lastCap || inXR !== lastXR) {
+    lastCap = ci; lastXR = inXR;
+    const text = ci >= 0 ? caps[ci].text : '';
+    $('cap').classList.toggle('on', !!text && !inXR); if (text) $('cap').textContent = text;
+    if (text) drawCaption(text);
+    capTarget = text && inXR ? .9 : 0;
   }
+  capMat.opacity += (capTarget - capMat.opacity) * Math.min(1, dt * 3);
+  capMesh.visible = capMat.opacity > .01;
   renderer.render(scene, camera);
 });
 }
