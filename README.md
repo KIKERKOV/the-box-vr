@@ -22,13 +22,9 @@ You can also skip the APK and open the GitHub Pages URL directly in the Quest br
 
 - `site/` is the whole app: one HTML file with Three.js and WebXR, plus a web app manifest and icons.
 - On every push to `main`, GitHub Actions deploys `site/` to GitHub Pages.
-- On a `v*` tag, it also packages the Pages URL into a Quest APK with Meta's Bubblewrap fork (`@meta-quest/bubblewrap-cli`, 2D app mode) and attaches it to a GitHub Release.
+- It then packages the Pages URL into a Quest APK with Meta's Bubblewrap fork (`@meta-quest/bubblewrap-cli`, 2D app mode) and attaches it to a GitHub Release.
 
-To cut a release:
-
-```sh
-git tag v1.0.1 && git push origin v1.0.1
-```
+Every push to `main` publishes a release named `v<VERSION>.<run number>` (for example `v1.0.7`), using the major.minor in the `VERSION` file. Pushing a `v*` tag yourself also works.
 
 ### Keeping the same signing key (optional)
 
