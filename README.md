@@ -19,10 +19,15 @@ If the app says there's no audio yet, do step 3 again in the Browser. You can al
 |---|---|
 | **A** or **X** | Captions on / off |
 | **B** or **Y** | Pause / play |
+| Thumbstick click (either hand) | Practice tips on / off |
 | Thumbstick left / right | Skip back / forward 30 s |
 | Pinch (hand tracking) | Captions on / off |
 
-On screen, the **C** key also toggles captions.
+On screen: **C** toggles captions, **T** toggles practice tips, **Space** plays / pauses, **F** is full screen.
+
+### Practice tips
+
+Each of the 17 scenes has a short tip naming the meditation skill it trains (sensing the body, open focus, surrender, rehearsing the new self and so on) and how to practise it. A tip shows for the first 40 seconds of its scene, in the same outlined style as the captions. The on/off setting is remembered.
 
 ### Captions
 

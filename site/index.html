@@ -72,6 +72,7 @@ body.nodiag #diag{display:none}
       <label class="btn">Load MP3<input type="file" id="mp3" accept="audio/*"></label>
       <label class="btn">Load captions<input type="file" id="tx" accept=".json,application/json"></label>
       <button id="capBtn" aria-pressed="true" disabled>Captions on</button>
+      <button id="tipBtn" aria-pressed="true">Tips on</button>
     </div>
     <div class="file" id="fname">No audio loaded. You can still preview the visuals at 30× speed.</div>
   </div>
@@ -91,9 +92,14 @@ body.nodiag #diag{display:none}
 /* Captions: outlined letters with a faint see-through fill and a soft dark halo, so they stay readable on both the black void and the gold bloom */
 #cap{position:fixed;left:50%;bottom:max(6vh,28px);transform:translateX(-50%);width:max-content;max-width:min(860px,92vw);text-align:center;font:600 clamp(26px,3.4vw,40px)/1.25 Figtree,system-ui,sans-serif;letter-spacing:.01em;color:rgba(255,255,255,.12);-webkit-text-stroke:1.4px rgba(255,255,255,.88);paint-order:stroke fill;text-shadow:0 0 14px rgba(0,0,0,.55),0 0 2px rgba(0,0,0,.6);opacity:0;transition:opacity .9s;pointer-events:none;z-index:0}
 #cap.on{opacity:.9}
+/* Practice tips: same outlined see-through letters, smaller, near the top */
+#tip{position:fixed;left:50%;top:max(5vh,20px);transform:translateX(-50%);width:max-content;max-width:min(760px,90vw);text-align:center;font:500 clamp(18px,2.1vw,24px)/1.35 Figtree,system-ui,sans-serif;color:rgba(255,255,255,.1);-webkit-text-stroke:1px rgba(255,255,255,.85);paint-order:stroke fill;text-shadow:0 0 12px rgba(0,0,0,.5);opacity:0;transition:opacity 1.2s;pointer-events:none;z-index:0}
+#tip b{display:block;font-weight:600;font-size:.8em;letter-spacing:.02em;-webkit-text-stroke-color:rgba(242,196,109,.95);margin-bottom:4px}
+#tip.on{opacity:.85}
 @media (prefers-contrast:more){#cap{color:rgba(255,255,255,.35);-webkit-text-stroke-width:2px}}
 </style>
 <div id="cap" aria-live="polite"></div>
+<div id="tip" aria-live="polite"></div>
 
 <audio id="aud" preload="auto"></audio>
 
@@ -125,6 +131,27 @@ const K = [
  {t:1810,n:'Remember this feeling',    spread:3.5,stars:.6, box:0, boxS:9, glow:1,  wave:.5,fut:1, dist:1.6,past:0,thread:.2,bloom:1, nbox:0,bg:[22,14,10],col:[255,205,130]},
  {t:2000,n:'Return to a new body',     spread:.8, stars:.3, box:0, boxS:9, glow:.6, wave:0, fut:.6,dist:1.6,past:0,thread:0, bloom:.5,nbox:.9,bg:[16,12,14],col:[255,220,170]},
  {t:2054,n:'Open your eyes',           spread:.4, stars:.25,box:0, boxS:9, glow:.4, wave:0, fut:.3,dist:1.6,past:0,thread:0, bloom:.3,nbox:1, bg:[20,16,18],col:[255,225,185]},
+];
+// Practice tips, one per scene: the skill the narration is training at that moment, and how
+// to practise it. Written for this app; shown for the first 40 s of each scene when tips are on.
+const TIPS = [
+ ['Settle', 'Sit upright, eyes closed. Let each exhale be a little longer than the inhale. Nothing to achieve yet.'],
+ ['Sense the body', 'Feel each body part from the inside: its weight, warmth and volume. Feel it, don\'t picture it.'],
+ ['Sense the space', 'Notice the space a body part takes up, then the space around it. Sensing quiets thinking.'],
+ ['Open focus', 'Widen your attention in every direction at once, without aiming at anything. Soft, broad, unhurried.'],
+ ['Come back, kindly', 'When a thought pulls you away, notice it and return to sensing space. Each return is the practice.'],
+ ['Let go of who you are', 'Drop your name, roles, plans and problems. For now you are only the awareness that notices.'],
+ ['No body, no one, no thing', 'If you\'re thinking about your body, people, places or time, you\'ve slipped back into the box. Let it go.'],
+ ['Rest as the observer', 'Don\'t judge or analyse what\'s happening. Analysing switches the old mind back on. Just be aware.'],
+ ['Elevated emotion', 'Find a feeling of wholeness, gratitude or love and let it grow in your chest. Feel it, don\'t think it.'],
+ ['Clear intention', 'Pick one thing you want resolved. See it clearly, as already done, not as a wish.'],
+ ['Feel it first', 'Let your body feel now what it will feel when this is resolved. The feeling tells the body it\'s real.'],
+ ['Surrender', 'Recognise the old feeling, admit it, and hand it over. Let go of how it will happen; keep the feeling.'],
+ ['Close the gap', 'Notice the future and you are made of the same awareness. Close the distance with feeling, not effort.'],
+ ['Catch the old self', 'If doubt or the old emotion returns, notice it and say "change" inwardly. Return to the new feeling.'],
+ ['Rehearse the new you', 'Who are you when this is already true? How do you stand, speak, choose and love? Live it now.'],
+ ['Memorise the state', 'Mark this feeling in your body so you can find it again during the day, not just here.'],
+ ['Return as the new self', 'Come back slowly. Decide to stay this person as you open your eyes and meet your day.'],
 ];
 const NUM = Object.keys(K[0]).filter(k => typeof K[0][k] === 'number' && k !== 't');
 const ss = x => x * x * (3 - 2 * x);
@@ -178,6 +205,18 @@ $('tx').addEventListener('change', async e => {
   try { const list = JSON.parse(await f.text()); useCaps(list); idb('readwrite', st => st.put(list, 'captions')).catch(() => {}); } catch { useCaps([]); }
 });
 const capsReady = idb('readonly', st => st.get('captions')).then(v => { if (v && !caps.length) useCaps(v); }).catch(() => {});
+// Practice tips on/off, remembered on this device (default on)
+let tipsOn = true; try { tipsOn = localStorage.getItem('thebox-tips') !== 'off'; } catch {}
+let lastTip = -2, tipShownAt = -1e9;
+function setTipBtn() { $('tipBtn').setAttribute('aria-pressed', tipsOn); $('tipBtn').textContent = tipsOn ? 'Tips on' : 'Tips off'; }
+function toggleTips() {
+  tipsOn = !tipsOn; setTipBtn(); lastTip = -2; tipShownAt = now();   // turning on shows the current scene's tip
+  try { localStorage.setItem('thebox-tips', tipsOn ? 'on' : 'off'); } catch {}
+  toast();
+}
+setTipBtn();
+$('tipBtn').addEventListener('click', toggleTips);
+addEventListener('keydown', e => { if (e.key === 't' || e.key === 'T') toggleTips(); });
 function toggleCaptions() {
   if (!caps.length) { toast('No captions loaded'); return; }
   capsOn = !capsOn; $('capBtn').setAttribute('aria-pressed', capsOn); $('capBtn').textContent = capsOn ? 'Captions on' : 'Captions off'; lastCap = -2;
@@ -386,6 +425,21 @@ function textPanel(w, h, cw, ch) {
   return {cv, ctx: cv.getContext('2d'), tex, mat, mesh};
 }
 const cap = textPanel(2.4, .45, 2048, 384), capCanvas = cap.cv, capCtx = cap.ctx, capTex = cap.tex, capMat = cap.mat, capMesh = cap.mesh;
+const coach = textPanel(2.3, .48, 2048, 430);
+function drawTip(title, text) {
+  const c = coach.ctx, W = coach.cv.width, H = coach.cv.height;
+  c.clearRect(0, 0, W, H); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+  c.font = '600 64px Figtree, system-ui, sans-serif';
+  c.strokeStyle = 'rgba(0,0,0,.3)'; c.lineWidth = 10; c.strokeText(title, W / 2, 60);
+  c.fillStyle = 'rgba(242,196,109,.12)'; c.fillText(title, W / 2, 60);
+  c.strokeStyle = 'rgba(242,196,109,.9)'; c.lineWidth = 3; c.strokeText(title, W / 2, 60);
+  c.font = '500 72px Figtree, system-ui, sans-serif';
+  const lines = []; let cur = '';
+  for (const w of text.split(' ')) { const n = cur ? cur + ' ' + w : w; if (c.measureText(n).width > W * .94 && cur) { lines.push(cur); cur = w; } else cur = n; }
+  lines.push(cur);
+  lines.slice(0, 3).forEach((l, i) => outlineText(c, l, W / 2, 160 + i * 92, 10, 3));
+  coach.tex.needsUpdate = true;
+}
 const tip = textPanel(1.6, .16, 1600, 160);
 const note = textPanel(2.0, .6, 2000, 600); let noteUntil = 0;
 function notice(msg, secs = 20) {
@@ -429,7 +483,7 @@ function pollPads(session) {
     const k = src.handedness, b = g.buttons, h = held[k] || (held[k] = {});
     const press = (i, fn) => { const on = !!(b[i] && b[i].pressed); if (on && !h[i]) fn(); h[i] = on; };
     if (audioBlocked && hasAudio && b.some(x => x && x.pressed)) { audioBlocked = false; startAudio(); }
-    press(4, toggleCaptions); press(5, togglePlay);
+    press(4, toggleCaptions); press(5, togglePlay); press(3, toggleTips);
     const x = g.axes[2] || 0, dir = x > .75 ? 1 : x < -.75 ? -1 : 0;
     if (dir && !h.stick) { seek(Math.max(0, Math.min(DUR, now() + dir * 30))); toast(dir > 0 ? '+30 s' : '−30 s', 1.2); }
     h.stick = dir;
@@ -449,7 +503,7 @@ function drawCaption(text) {
   });
   capTex.needsUpdate = true;
 }
-let level = 0, lastCap = -1, lastPh = -1, wasXR = false;
+let level = 0, lastCap = -1, lastPh = -1, wasXR = false, inXRprev = false;
 const B = new THREE.Vector3(), tmp = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(.1, clock.getDelta()), T = clock.elapsedTime;
@@ -490,6 +544,16 @@ renderer.setAnimationLoop(() => {
 
   $('clock').textContent = fmt(t) + ' / ' + fmt(DUR); $('seek').value = t;
   if (p.i !== lastPh) { lastPh = p.i; $('phaseName').textContent = p.n; document.querySelectorAll('#phases li').forEach(li => li.classList.toggle('on', +li.dataset.i === p.i)); }
+  // practice tips: the current scene's tip for its first 40 s (or 40 s after turning tips on)
+  const sceneStart = K[p.i].t, since = t - Math.max(sceneStart, tipShownAt > t ? -1e9 : (tipShownAt >= sceneStart ? tipShownAt : sceneStart));
+  const ti = tipsOn && TIPS[p.i] && since >= 0 && since < 40 ? p.i : -1;
+  if (ti !== lastTip || inXRprev !== renderer.xr.isPresenting) {
+    lastTip = ti; inXRprev = renderer.xr.isPresenting;
+    if (ti >= 0) { const [h, b] = TIPS[ti]; $('tip').innerHTML = '<b></b><span></span>'; $('tip').querySelector('b').textContent = h; $('tip').querySelector('span').textContent = b; drawTip(h, b); }
+    $('tip').classList.toggle('on', ti >= 0 && !renderer.xr.isPresenting);
+  }
+  const coachT = ti >= 0 && renderer.xr.isPresenting ? .8 : 0;
+  coach.mat.opacity += (coachT - coach.mat.opacity) * Math.min(1, dt * 2); coach.mesh.visible = coach.mat.opacity > .01;
   // captions: on screen as HTML, in the headset as a head-locked panel low in view
   let ci = -1;
   if (caps.length && capsOn) { for (let i = 0; i < caps.length && caps[i].start <= t; i++) ci = i; if (ci >= 0 && t > caps[ci].end + 3) ci = -1; }
@@ -508,7 +572,7 @@ renderer.setAnimationLoop(() => {
   const tipT = inXR && T < tipUntil ? .85 : 0;
   tip.mat.opacity += (tipT - tip.mat.opacity) * Math.min(1, dt * 4); tip.mesh.visible = tip.mat.opacity > .01;
   if (inXR) {
-    follow(cap, 2.2, .55, dt, !wasXR); follow(tip, 2.2, .25, dt, !wasXR); follow(note, 2.4, -.05, dt, !wasXR);
+    follow(cap, 2.2, .55, dt, !wasXR); follow(coach, 2.3, .17, dt, !wasXR); follow(tip, 2.2, .25, dt, !wasXR); follow(note, 2.4, -.05, dt, !wasXR);
     const ses = renderer.xr.getSession(); if (ses) pollPads(ses);
   }
   wasXR = inXR;
