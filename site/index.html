@@ -45,7 +45,7 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 #phases li.on span:first-child{color:var(--gold)}
 #note{font-size:13px;color:var(--dim);margin-top:12px}
 #card.min #intro,#card.min #phases,#card.min #note{display:none}
-#diag{font-size:13px;color:var(--gold);margin-top:8px;overflow-wrap:anywhere}
+#diag{font-size:15px;line-height:1.4;color:var(--gold);margin:0 0 10px;overflow-wrap:anywhere}
 #diag:empty{display:none}
 #card.min{padding:14px 16px}
 </style>
@@ -65,10 +65,10 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
     <button id="play" disabled>Play on screen</button>
     <button id="preview">Preview 30×</button>
   </div>
+  <div id="diag" role="status" aria-live="polite"></div>
   <input type="range" id="seek" min="0" max="2054" step="1" value="0" aria-label="Position" style="width:100%;accent-color:var(--gold)">
   <div class="file"><span id="clock">00:00</span> · <span id="phaseName">Arrive</span></div>
   <ol id="phases"></ol>
-  <div id="diag" role="status" aria-live="polite"></div>
   <div id="note">Drag to look around on screen. In a headset, press Enter VR. The audio is not included: load your own copy of the recording. It is remembered on this device after the first time.</div>
 </section>
 
@@ -280,8 +280,10 @@ let xrOK = false;
 const inQuestApp = window.getDigitalGoodsService !== undefined || matchMedia('(display-mode: standalone)').matches;
 const xrSupported = navigator.xr ? navigator.xr.isSessionSupported('immersive-vr').catch(e => 'error: ' + e.message) : Promise.resolve('no WebXR');
 // A status line on the page, so a problem on the headset is visible rather than a silent button
-const diag = {xr: navigator.xr ? 'WebXR yes' : 'no WebXR', vr: 'checking VR…', where: inQuestApp ? 'Quest app' : 'browser tab', last: ''};
-function showDiag(k, v) { if (k) diag[k] = v; $('diag').textContent = [diag.xr, diag.vr, diag.where, diag.last].filter(Boolean).join(' · '); }
+const BUILD = '__BUILD__';
+const mode = ['fullscreen', 'standalone', 'minimal-ui', 'browser'].find(m => matchMedia('(display-mode: ' + m + ')').matches) || '?';
+const diag = {build: 'page ' + BUILD, xr: navigator.xr ? 'WebXR yes' : 'no WebXR', vr: 'checking VR…', where: (inQuestApp ? 'Quest app' : 'browser tab') + ' (' + mode + (window.getDigitalGoodsService ? ', app API' : '') + ')', last: ''};
+function showDiag(k, v) { if (k) diag[k] = v; $('diag').textContent = [diag.build, diag.xr, diag.vr, diag.where, diag.last].filter(Boolean).join(' · '); }
 showDiag();
 // Inside another page's frame (for example the claude.ai viewer) the browser does not let the page start VR
 let framed = false; try { framed = window.self !== window.top; } catch { framed = true; }
