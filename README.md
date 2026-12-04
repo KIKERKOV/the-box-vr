@@ -6,8 +6,8 @@ An unofficial WebXR visualizer for the guided meditation *The Box*. It follows t
 
 ## Install on Meta Quest
 
-1. Download the latest `TheBoxVR-x.y.z.apk` from [Releases](../../releases).
-2. Sideload it with Meta Quest Developer Hub, SideQuest, or `adb install -r TheBoxVR-x.y.z.apk` (developer mode must be on).
+1. Download the latest APK. This link always gives the newest build: https://github.com/KIKERKOV/the-box-vr/releases/latest/download/TheBoxVR.apk
+2. Sideload it with Meta Quest Developer Hub, SideQuest, or `adb install -r TheBoxVR.apk` (developer mode must be on).
 3. **Add your audio once:** in the Quest **Browser** app, open https://kikerkov.github.io/the-box-vr/, tap **Load MP3** (and **Load captions**), and pick the files. They're kept on the headset.
 4. Open **The Box VR** from *Unknown sources* in your library. It launches straight into VR and starts the meditation.
 
@@ -32,13 +32,19 @@ The APK wraps the hosted web app (GitHub Pages), so it needs an internet connect
 
 You can also skip the APK and open the GitHub Pages URL directly in the Quest browser.
 
+## Updates
+
+- **Visuals, captions and controls** live on the website, so every push to `main` reaches installed apps the next time they launch. Nothing to reinstall.
+- **A new APK** is built only when the app wrapper changes (name, icon, packaging: `scripts/`, the workflow, `VERSION`, the web manifest or icons). Install it from the same link over the old one: the app keeps the same signing key once the secrets below are set.
+- **Updates that install themselves** need the Meta Horizon Store: sideloaded apps never update on their own. Create the app in the Meta Developer Dashboard, then add the secrets `META_APP_ID` and `META_APP_SECRET` (and optionally `META_CHANNEL`, default `ALPHA`). Each new APK is then uploaded to that release channel, and headsets that installed it from the channel update automatically.
+
 ## How it is built
 
 - `site/` is the whole app: one HTML file with Three.js and WebXR, plus a web app manifest and icons.
 - On every push to `main`, GitHub Actions deploys `site/` to GitHub Pages.
 - It then packages the Pages URL into a Quest APK with Meta's Bubblewrap fork (`@meta-quest/bubblewrap-cli`, immersive app mode, so it launches straight into VR) and attaches it to a GitHub Release.
 
-Every push to `main` publishes a release named `v<VERSION>.<run number>` (for example `v1.0.7`), using the major.minor in the `VERSION` file. Pushing a `v*` tag yourself also works.
+When the APK is rebuilt, the release is named `v<VERSION>.<run number>` (for example `v1.0.7`), using the major.minor in the `VERSION` file. Pushing a `v*` tag yourself also works.
 
 ### Keeping the same signing key (optional)
 

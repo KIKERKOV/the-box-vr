@@ -34,11 +34,40 @@ jobs:
       - id: deploy
         uses: actions/deploy-pages@v4
 
+  # The APK only wraps the website, so the site's content updates reach headsets on the next
+  # launch without a new APK. A new APK is built only when the wrapper itself changes.
+  changes:
+    name: Does the APK need rebuilding?
+    runs-on: ubuntu-latest
+    outputs:
+      apk: ${{ steps.check.outputs.apk }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: check
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "push" ] || [[ "$GITHUB_REF" == refs/tags/* ]]; then echo "apk=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then echo "apk=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+          echo "$changed"
+          if echo "$changed" | grep -qE '^(scripts/|\.github/workflows/|VERSION$|site/manifest\.webmanifest$|site/icon)'; then
+            echo "apk=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "apk=false" >> "$GITHUB_OUTPUT"
+            echo "### Website updated, no new APK needed" >> "$GITHUB_STEP_SUMMARY"
+            echo "Installed apps pick up this change the next time they launch." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   apk:
     name: Build Quest APK
-    needs: pages
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [pages, changes]
+    if: needs.changes.outputs.apk == 'true'
     runs-on: ubuntu-latest
+    env:
+      HAS_META: ${{ secrets.META_APP_ID != '' && secrets.META_APP_SECRET != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -117,6 +146,7 @@ jobs:
           bubblewrap update --skipVersionUpgrade
           BUBBLEWRAP_KEYSTORE_PASSWORD="$KS_PASS" BUBBLEWRAP_KEY_PASSWORD="$KS_PASS" bubblewrap build --skipPwaValidation
           cp app-release-signed.apk "../TheBoxVR-${{ steps.ver.outputs.name }}.apk"
+          cp app-release-signed.apk ../TheBoxVR.apk   # fixed name, for the always-latest link
           {
             echo "### APK built"
             echo "Version ${{ steps.ver.outputs.name }} (code ${{ steps.ver.outputs.code }}), package \`$(node -p "require('./twa-manifest.json').packageId")\`"
@@ -136,11 +166,34 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: The Box VR ${{ steps.ver.outputs.name }}
           make_latest: true
-          files: TheBoxVR-*.apk
+          files: |
+            TheBoxVR-*.apk
+            TheBoxVR.apk
           body: |
             Quest APK for **The Box VR**, a WebXR visualizer for the guided meditation.
 
-            **Install:** download `TheBoxVR-${{ steps.ver.outputs.name }}.apk` and sideload it with Meta Quest Developer Hub, SideQuest or `adb install -r`.
+            **Always-latest link:** https://github.com/${{ github.repository }}/releases/latest/download/TheBoxVR.apk
+
+            **Install:** download `TheBoxVR.apk` and sideload it with Meta Quest Developer Hub, SideQuest or `adb install -r`.
             The app opens as a window: load your own copy of the audio, then press **Enter VR**.
 
             The app loads the live web version from ${{ needs.pages.outputs.url }}, so it needs an internet connection. No audio is included.
+
+      # Optional: upload to a Meta Horizon Store release channel, so headsets that install the
+      # app from the Store update automatically. Runs only once these secrets exist:
+      # META_APP_ID, META_APP_SECRET (Developer Dashboard > your app > API), and optionally
+      # META_CHANNEL (default ALPHA).
+      - name: Upload to Meta Horizon Store channel
+        if: env.HAS_META == 'true'
+        continue-on-error: true
+        env:
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+          META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
+          META_CHANNEL: ${{ secrets.META_CHANNEL }}
+        run: |
+          # Meta's Linux build of the utility (labelled experimental on Meta's download page)
+          curl -sSL -o ovr-platform-util "https://www.oculus.com/download_app/?id=5159709737372459&access_token=OC%7C5159709737372459%7C"
+          chmod +x ovr-platform-util
+          ./ovr-platform-util upload-quest-build --app-id "$META_APP_ID" --app-secret "$META_APP_SECRET" \
+            --apk TheBoxVR.apk --channel "${META_CHANNEL:-ALPHA}" --age-group TEENS_AND_ADULTS \
+            --notes "Build ${{ steps.ver.outputs.name }}"
