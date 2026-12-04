@@ -1,0 +1,16 @@
+{
+  "name": "The Box — VR Meditation Visualizer",
+  "short_name": "The Box VR",
+  "description": "A WebXR space that follows the guided meditation. Bring your own audio.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#05050c",
+  "theme_color": "#05050c",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,131 @@
+name: Deploy site and build Quest APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    name: Deploy web app to GitHub Pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  apk:
+    name: Build Quest APK
+    needs: pages
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'tools platform-tools build-tools;34.0.0 platforms;android-32'
+
+      - name: Install Meta Quest Bubblewrap
+        run: |
+          npm install --global @meta-quest/bubblewrap-cli@1.24.1
+          mkdir -p ~/.bubblewrap
+          printf '{"jdkPath":"%s","androidSdkPath":"%s"}' "$JAVA_HOME" "$ANDROID_HOME" > ~/.bubblewrap/config.json
+          cat ~/.bubblewrap/config.json
+
+      - name: Wait for the site to be live
+        env:
+          SITE: ${{ needs.pages.outputs.url }}
+        run: |
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "${SITE}manifest.webmanifest" || true)
+            echo "attempt $i: $code"; [ "$code" = "200" ] && exit 0; sleep 10
+          done
+          echo "Site did not come up at $SITE"; exit 1
+
+      - name: Version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then name="${GITHUB_REF_NAME#v}"; else name="0.0.${GITHUB_RUN_NUMBER}"; fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Write Bubblewrap manifest
+        run: node scripts/make-twa-manifest.mjs "${{ needs.pages.outputs.url }}" "${{ steps.ver.outputs.name }}" "${{ steps.ver.outputs.code }}"
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          cd android
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > android.keystore
+            echo "KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
+            echo "Using the signing key from repository secrets."
+          else
+            pass=$(openssl rand -hex 16)
+            keytool -genkeypair -v -keystore android.keystore -alias android -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$pass" -keypass "$pass" -dname "CN=The Box VR, O=Personal, C=PL"
+            echo "KS_PASS=$pass" >> "$GITHUB_ENV"
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret set: signed with a one-off key. To install a newer build over this one, uninstall the old app first (or add the secrets, see README)."
+          fi
+          keytool -list -v -keystore android.keystore -alias android -storepass "${KS_PASS:-$pass}" | grep 'SHA256:' | sed 's/.*SHA256: //' > sha256.txt || true
+
+      - name: Build APK
+        run: |
+          cd android
+          bubblewrap update --skipVersionUpgrade
+          BUBBLEWRAP_KEYSTORE_PASSWORD="$KS_PASS" BUBBLEWRAP_KEY_PASSWORD="$KS_PASS" bubblewrap build --skipPwaValidation
+          cp app-release-signed.apk "../TheBoxVR-${{ steps.ver.outputs.name }}.apk"
+          {
+            echo "### APK built"
+            echo "Version ${{ steps.ver.outputs.name }} (code ${{ steps.ver.outputs.code }}), package \`$(node -p "require('./twa-manifest.json').packageId")\`"
+            echo "Signing key SHA-256: \`$(cat sha256.txt)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TheBoxVR-apk
+          path: TheBoxVR-*.apk
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: TheBoxVR-*.apk
+          body: |
+            Quest APK for **The Box VR**, a WebXR visualizer for the guided meditation.
+
+            **Install:** download `TheBoxVR-${{ steps.ver.outputs.name }}.apk` and sideload it with Meta Quest Developer Hub, SideQuest or `adb install -r`.
+            The app opens as a window: load your own copy of the audio, then press **Enter VR**.
+
+            The app loads the live web version from ${{ needs.pages.outputs.url }}, so it needs an internet connection. No audio is included.

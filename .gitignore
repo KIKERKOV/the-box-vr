@@ -1,0 +1,6 @@
+android/
+*.apk
+*.aab
+*.keystore
+*.mp3
+node_modules/

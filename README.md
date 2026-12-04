@@ -1,0 +1,42 @@
+# The Box VR
+
+An unofficial WebXR visualizer for the guided meditation *The Box*. It follows the narration through 17 timed scenes: the walls of a box dissolve, awareness widens into endless space, a distant light of the future self draws close, and a new box forms at the end.
+
+**No audio is included.** Load your own copy of the recording in the app. It is kept in the headset's browser storage, so you only pick it once.
+
+## Install on Meta Quest
+
+1. Download the latest `TheBoxVR-x.y.z.apk` from [Releases](../../releases).
+2. Sideload it with Meta Quest Developer Hub, SideQuest, or `adb install -r TheBoxVR-x.y.z.apk` (developer mode must be on).
+3. Open **The Box VR** from *Unknown sources* in your library. It opens as a window: tap **Load MP3**, choose the recording, then **Enter VR**.
+
+The APK wraps the hosted web app (GitHub Pages), so it needs an internet connection.
+
+You can also skip the APK and open the GitHub Pages URL directly in the Quest browser.
+
+## How it is built
+
+- `site/` is the whole app: one HTML file with Three.js and WebXR, plus a web app manifest and icons.
+- On every push to `main`, GitHub Actions deploys `site/` to GitHub Pages.
+- On a `v*` tag, it also packages the Pages URL into a Quest APK with Meta's Bubblewrap fork (`@meta-quest/bubblewrap-cli`, 2D app mode) and attaches it to a GitHub Release.
+
+To cut a release:
+
+```sh
+git tag v1.0.1 && git push origin v1.0.1
+```
+
+### Keeping the same signing key (optional)
+
+Without secrets, each build is signed with a new one-off key, so installing a newer build means uninstalling the old one first. To keep one key:
+
+```sh
+keytool -genkeypair -keystore android.keystore -alias android -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 android.keystore   # copy the output
+```
+
+Add two repository secrets: `ANDROID_KEYSTORE_BASE64` (that output) and `ANDROID_KEYSTORE_PASSWORD` (the password you chose for both the store and the key).
+
+## Editing the scenes
+
+The timeline is the `K` array near the top of the script in `site/index.html`. Each row is a moment in seconds with the scene's values (star spread, box opacity, distance of the future light, colours), and the app blends smoothly between rows.

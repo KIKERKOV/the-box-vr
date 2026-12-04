@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Box — VR Visualizer</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#05050c">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: hushed, spacious, few words
+   IDEA: a planetarium dome before the lights go down
+   PICTURE: the live 3D void itself, full screen behind a small control card
+   COLOUR and TYPE: night indigo ground, starlight white, one gold accent; Cormorant titles, Figtree controls
+   LAYOUT: canvas fills the viewport; card bottom-left, collapses to a thin player bar once started */
+:root{color-scheme:dark;--bg:#05050c;--ink:#eceaf6;--dim:#9c99b8;--gold:#f2c46d;--card:rgba(14,13,30,.78);--line:rgba(236,234,246,.14)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow:hidden}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+button,label.btn{font:600 15px Figtree,system-ui,sans-serif;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+button:focus-visible,label.btn:focus-within,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button.primary{background:var(--gold);color:#1a1405;border-color:transparent}
+button:disabled{opacity:.4;cursor:not-allowed}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<style>
+#card{position:fixed;left:max(3vw,12px);bottom:max(3vw,12px);width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:var(--card);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:20px;padding:24px}
+#card h1{font:500 clamp(32px,5vw,44px)/1.05 "Cormorant Garamond",serif;margin:0 0 6px;text-wrap:balance}
+#card p{margin:0 0 14px;color:var(--dim);font-size:15px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.file{font-size:14px;color:var(--dim);margin-top:2px}
+.file b{color:var(--ink);font-weight:500}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+#phases{list-style:none;margin:16px 0 0;padding:14px 0 0;border-top:1px solid var(--line);display:grid;gap:2px;font-size:14px}
+#phases li{display:grid;grid-template-columns:3.4em minmax(0,1fr);gap:8px;padding:5px 8px;border-radius:8px;cursor:pointer;color:var(--dim)}
+#phases li span:first-child{font-variant-numeric:tabular-nums;white-space:nowrap}
+#phases li.on{background:rgba(242,196,109,.12);color:var(--ink)}
+#phases li.on span:first-child{color:var(--gold)}
+#note{font-size:13px;color:var(--dim);margin-top:12px}
+#card.min #intro,#card.min #phases,#card.min #note{display:none}
+#card.min{padding:14px 16px}
+</style>
+<section id="card">
+  <div id="intro">
+    <h1>The Box</h1>
+    <p>A WebXR space that follows the meditation: the walls of the box dissolve, awareness widens into endless space, then a distant light of the future you draws close.</p>
+    <div class="row">
+      <label class="btn">Load MP3<input type="file" id="mp3" accept="audio/*"></label>
+      <label class="btn">Captions (optional)<input type="file" id="tx" accept=".json,application/json"></label>
+    </div>
+    <div class="file" id="fname">No audio loaded. You can still preview the visuals at 30× speed.</div>
+  </div>
+  <div class="row" id="ctrls">
+    <button class="primary" id="vr" disabled>Enter VR</button>
+    <button id="play" disabled>Play on screen</button>
+    <button id="preview">Preview 30×</button>
+  </div>
+  <input type="range" id="seek" min="0" max="2054" step="1" value="0" aria-label="Position" style="width:100%;accent-color:var(--gold)">
+  <div class="file"><span id="clock">00:00</span> · <span id="phaseName">Arrive</span></div>
+  <ol id="phases"></ol>
+  <div id="note">Drag to look around on screen. In a headset, press Enter VR. The audio is not included: load your own copy of the recording. It is remembered on this device after the first time.</div>
+</section>
+
+<style>
+#cap{position:fixed;left:50%;bottom:max(5vh,24px);transform:translateX(-50%);max-width:min(720px,90vw);text-align:center;font:500 clamp(20px,2.6vw,28px)/1.3 "Cormorant Garamond",serif;color:var(--ink);text-shadow:0 2px 18px #000;opacity:0;transition:opacity .8s;pointer-events:none}
+@media(max-width:600px){#cap{bottom:auto;top:16px}}
+</style>
+<div id="cap" aria-live="polite"></div>
+
+<audio id="aud" preload="auto"></audio>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+{
+const DUR = 2054;
+// Scene keyframes, timed to the narration. All values blend smoothly between keys.
+// spread: how far the starfield reaches · stars: its brightness · box: the walls around you (opacity)
+// boxS: wall scale · glow: warm orb at the heart · wave: frequency rings · fut: future-light brightness
+// dist: its distance · past: the old box below · thread: connection lines · bloom: golden merge · nbox: the new box
+const K = [
+ {t:0,   n:'Arrive',                   spread:.12,stars:.10,box:.9,boxS:1, glow:.25,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[5,5,12], col:[255,214,170]},
+ {t:110, n:'Breath and body',          spread:.15,stars:.18,box:.9,boxS:1, glow:.55,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[7,6,14], col:[255,214,170]},
+ {t:125, n:'Endless space',            spread:.6, stars:.45,box:.55,boxS:1.6,glow:.4,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[4,4,12], col:[210,220,255]},
+ {t:250, n:'How far can awareness go', spread:3,  stars:.65,box:0, boxS:9, glow:.3, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[2,2,9],  col:[200,214,255]},
+ {t:480, n:'Infinite depth',           spread:6,  stars:.5, box:0, boxS:9, glow:.2, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[1,1,6],  col:[190,200,255]},
+ {t:640, n:'More of it, less of you',  spread:8,  stars:.28,box:0, boxS:9, glow:.1, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[0,0,3],  col:[180,190,240]},
+ {t:780, n:'No body, no one, no thing',spread:9,  stars:.06,box:0, boxS:9, glow:.03,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[0,0,0],  col:[170,180,230]},
+ {t:950, n:'Pure awareness',           spread:9,  stars:.08,box:0, boxS:9, glow:.05,wave:.1,fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[0,0,2],  col:[170,180,230]},
+ {t:980, n:'Frequency of oneness',     spread:7,  stars:.35,box:0, boxS:9, glow:.3, wave:1, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[4,2,14], col:[150,220,230]},
+ {t:1190,n:'Beyond space and time',    spread:7,  stars:.4, box:0, boxS:9, glow:.3, wave:.4,fut:.4,dist:70,past:.8,thread:0, bloom:0, nbox:0,bg:[5,3,16], col:[180,170,255]},
+ {t:1250,n:'The future, resolved',     spread:7,  stars:.42,box:0, boxS:9, glow:.35,wave:.2,fut:1, dist:45,past:.8,thread:0, bloom:0, nbox:0,bg:[6,4,16], col:[220,200,255]},
+ {t:1350,n:'Leave the box of your past',spread:7, stars:.42,box:0, boxS:9, glow:.4, wave:.2,fut:1, dist:40,past:0, thread:.2,bloom:0, nbox:0,bg:[7,5,16], col:[230,210,250]},
+ {t:1440,n:'No separation',            spread:6,  stars:.45,box:0, boxS:9, glow:.5, wave:.1,fut:1, dist:28,past:0, thread:1, bloom:0, nbox:0,bg:[8,6,16], col:[245,220,230]},
+ {t:1560,n:'Drawing it to you',        spread:5,  stars:.5, box:0, boxS:9, glow:.6, wave:.1,fut:1, dist:12,past:0, thread:1, bloom:.1,nbox:0,bg:[10,7,14],col:[255,225,200]},
+ {t:1700,n:'One mind',                 spread:4,  stars:.55,box:0, boxS:9, glow:.8, wave:.3,fut:1, dist:4, past:0, thread:.6,bloom:.4,nbox:0,bg:[14,9,12],col:[255,215,160]},
+ {t:1810,n:'Remember this feeling',    spread:3.5,stars:.6, box:0, boxS:9, glow:1,  wave:.5,fut:1, dist:1.6,past:0,thread:.2,bloom:1, nbox:0,bg:[22,14,10],col:[255,205,130]},
+ {t:2000,n:'Return to a new body',     spread:.8, stars:.3, box:0, boxS:9, glow:.6, wave:0, fut:.6,dist:1.6,past:0,thread:0, bloom:.5,nbox:.9,bg:[16,12,14],col:[255,220,170]},
+ {t:2054,n:'Open your eyes',           spread:.4, stars:.25,box:0, boxS:9, glow:.4, wave:0, fut:.3,dist:1.6,past:0,thread:0, bloom:.3,nbox:1, bg:[20,16,18],col:[255,225,185]},
+];
+const NUM = Object.keys(K[0]).filter(k => typeof K[0][k] === 'number' && k !== 't');
+const ss = x => x * x * (3 - 2 * x);
+function sample(t) {
+  let i = 0; while (i < K.length - 2 && t >= K[i + 1].t) i++;
+  const a = K[i], b = K[i + 1], u = ss(Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t)))), o = {n: t >= b.t ? b.n : a.n, i: t >= b.t ? i + 1 : i};
+  for (const k of NUM) o[k] = a[k] + (b[k] - a[k]) * u;
+  o.bg = a.bg.map((v, j) => (v + (b.bg[j] - v) * u) / 255);
+  o.col = a.col.map((v, j) => (v + (b.col[j] - v) * u) / 255);
+  return o;
+}
+
+// ---------- UI ----------
+const $ = id => document.getElementById(id);
+const fmt = s => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+$('phases').innerHTML = K.slice(0, -1).map((k, i) => `<li data-i="${i}"><span>${fmt(k.t)}</span><span>${k.n}</span></li>`).join('');
+const aud = $('aud');
+let hasAudio = false, simT = 0, simRate = 0, caps = [];
+let actx, analyser, data;
+
+// The chosen MP3 is kept in this device's browser storage, so it loads again next launch.
+function idb(mode, fn) {
+  return new Promise((res, rej) => {
+    try {
+      const rq = indexedDB.open('thebox', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('files');
+      rq.onsuccess = () => { const tx = rq.result.transaction('files', mode); const r = fn(tx.objectStore('files')); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); };
+      rq.onerror = () => rej(rq.error);
+    } catch (e) { rej(e); }
+  });
+}
+function useAudio(blob, name, saved) {
+  aud.src = URL.createObjectURL(blob); hasAudio = true; simRate = 0;
+  $('fname').innerHTML = (saved ? 'Remembered on this device: ' : 'Loaded: ') + '<b></b>'; $('fname').querySelector('b').textContent = name;
+  $('vr').disabled = !xrOK; $('play').disabled = false;
+}
+$('mp3').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  useAudio(f, f.name, false);
+  idb('readwrite', st => st.put({blob: f, name: f.name}, 'audio')).catch(() => {});
+});
+idb('readonly', st => st.get('audio')).then(v => { if (v && v.blob && !hasAudio) useAudio(v.blob, v.name, true); }).catch(() => {});
+$('tx').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { caps = JSON.parse(await f.text()).filter(c => typeof c.start === 'number'); } catch { caps = []; }
+});
+function ensureAudioGraph() {
+  if (actx) return;
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = actx.createMediaElementSource(aud);
+    analyser = actx.createAnalyser(); analyser.fftSize = 256;
+    data = new Uint8Array(analyser.frequencyBinCount);
+    src.connect(analyser); analyser.connect(actx.destination);
+  } catch { analyser = null; }
+}
+async function startAudio() {
+  ensureAudioGraph(); try { await actx.resume(); await aud.play(); } catch {}
+  $('card').classList.add('min');
+}
+$('play').addEventListener('click', () => {
+  if (!hasAudio) return;
+  if (aud.paused) { startAudio(); $('play').textContent = 'Pause'; }
+  else { aud.pause(); $('play').textContent = 'Play on screen'; $('card').classList.remove('min'); }
+});
+$('preview').addEventListener('click', () => {
+  if (hasAudio) aud.pause();
+  simRate = simRate ? 0 : 30; $('preview').textContent = simRate ? 'Stop preview' : 'Preview 30×';
+});
+const now = () => hasAudio && !simRate ? aud.currentTime : simT;
+function seek(t) { if (hasAudio && !simRate) aud.currentTime = t; else simT = t; }
+$('seek').addEventListener('input', e => seek(+e.target.value));
+$('phases').addEventListener('click', e => { const li = e.target.closest('li'); if (li) seek(K[+li.dataset.i].t + .5); });
+
+// ---------- 3D ----------
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, 1, .05, 500);
+camera.position.set(0, 1.6, 0);
+const EYE = new THREE.Vector3(0, 1.5, 0);
+
+function glowTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.25, 'rgba(255,255,255,.55)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
+}
+const TEX = glowTex();
+const add = {blending: THREE.AdditiveBlending, transparent: true, depthWrite: false};
+
+// starfield: points on shells around you, scaled by "spread"
+const N = 7000, pos = new Float32Array(N * 3);
+for (let i = 0; i < N; i++) {
+  const v = new THREE.Vector3().randomDirection().multiplyScalar(4 + Math.pow(Math.random(), .6) * 26);
+  pos.set([v.x, v.y, v.z], i * 3);
+}
+const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+const starMat = new THREE.PointsMaterial({size: .12, map: TEX, ...add});
+const stars = new THREE.Points(sg, starMat); stars.position.copy(EYE); scene.add(stars);
+
+// the box around you, and the new box at the end
+function wireBox(w, h, d, color) {
+  const m = new THREE.LineBasicMaterial({color, ...add});
+  const l = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w, h, d)), m);
+  const f = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({color, side: THREE.BackSide, transparent: true, opacity: 0, depthWrite: false}));
+  const g = new THREE.Group(); g.add(l, f); g.userData = {l, f}; return g;
+}
+const box = wireBox(2.6, 2.6, 2.6, 0xbfb6ff); box.position.set(0, 1.5, 0); scene.add(box);
+const nbox = wireBox(4, 3.2, 4, 0xf2c46d); nbox.position.set(0, 1.6, 0); scene.add(nbox);
+const past = wireBox(2, 2, 2, 0x8f86c9); scene.add(past);
+
+// heart glow, future light, golden bloom
+const sprite = (c, s) => { const m = new THREE.Sprite(new THREE.SpriteMaterial({map: TEX, color: c, ...add})); m.scale.setScalar(s); scene.add(m); return m; };
+const heart = sprite(0xffd9a8, .5);
+const fut = sprite(0xfff1d6, 4);
+const bloom = sprite(0xf2c46d, 30);
+
+// frequency rings
+const ringGeo = new THREE.BufferGeometry().setFromPoints(Array.from({length: 129}, (_, i) => { const a = i / 128 * Math.PI * 2; return new THREE.Vector3(Math.cos(a), 0, Math.sin(a)); }));
+const rings = Array.from({length: 5}, () => { const r = new THREE.Line(ringGeo, new THREE.LineBasicMaterial({color: 0x9fe3ea, ...add})); r.position.y = 1.2; scene.add(r); return r; });
+
+// connection threads from heart to future light
+const SEG = 48;
+const threads = Array.from({length: 7}, () => {
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SEG * 3), 3));
+  const l = new THREE.Line(g, new THREE.LineBasicMaterial({color: 0xffe2b8, ...add})); scene.add(l); return l;
+});
+
+function resize() {
+  if (renderer.xr.isPresenting) return;
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+// drag to look (screen mode)
+let yaw = 0, pitch = 0, drag = null;
+canvas.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY, yaw, pitch]; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', e => { if (!drag) return; yaw = drag[2] + (e.clientX - drag[0]) * .004; pitch = Math.max(-1.3, Math.min(1.3, drag[3] + (e.clientY - drag[1]) * .004)); });
+canvas.addEventListener('pointerup', () => drag = null);
+
+// WebXR
+let xrOK = false;
+if (navigator.xr) navigator.xr.isSessionSupported('immersive-vr').then(ok => { xrOK = ok; if (!ok) $('vr').textContent = 'VR not available here'; else if (hasAudio) $('vr').disabled = false; }).catch(() => {});
+else $('vr').textContent = 'VR not available here';
+$('vr').addEventListener('click', async () => {
+  try {
+    const s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures: ['local-floor']});
+    await renderer.xr.setSession(s); startAudio();
+    s.addEventListener('end', () => { aud.pause(); $('card').classList.remove('min'); resize(); });
+  } catch (err) { $('note').textContent = 'Could not start VR: ' + err.message; }
+});
+
+// ---------- loop ----------
+const clock = new THREE.Clock(); let level = 0, lastCap = -1, lastPh = -1;
+const B = new THREE.Vector3(), tmp = new THREE.Vector3();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(.1, clock.getDelta()), T = clock.elapsedTime;
+  if (simRate) simT = Math.min(DUR, simT + dt * simRate);
+  const t = now(), p = sample(t);
+  if (analyser && !aud.paused) { analyser.getByteFrequencyData(data); let s = 0; for (let i = 2; i < 40; i++) s += data[i]; level += (s / 38 / 255 - level) * .1; } else level *= .95;
+
+  renderer.setClearColor(new THREE.Color(...p.bg));
+  const col = new THREE.Color(...p.col);
+  stars.scale.setScalar(p.spread); stars.rotation.y += dt * .004; stars.rotation.x = Math.sin(T * .03) * .05;
+  starMat.opacity = p.stars * (.85 + level * .6); starMat.color.copy(col); starMat.size = .015 + .012 * p.spread;
+
+  box.scale.setScalar(p.boxS); box.userData.l.material.opacity = p.box; box.userData.f.material.opacity = p.box * .02; box.visible = p.box > .01;
+  nbox.scale.setScalar(.6 + p.nbox * .4); nbox.userData.l.material.opacity = p.nbox * .8; nbox.userData.f.material.opacity = p.nbox * .05; nbox.visible = p.nbox > .01; nbox.rotation.y = (1 - p.nbox) * 1.2;
+  past.visible = p.past > .01; past.userData.l.material.opacity = p.past * .7;
+  past.position.set(-6, -2 - (1 - p.past) * 10, -24); past.rotation.y = T * .05;
+
+  heart.position.set(0, 1.2, -1.6); heart.material.opacity = p.glow * .55 * (.7 + level); heart.scale.setScalar(.25 + p.glow * .35 + level * .2);
+  B.set(0, 1.5 + p.dist * .04, -p.dist); fut.position.copy(B);
+  fut.material.opacity = p.fut; fut.scale.setScalar(2 + 4 * (1 - p.dist / 80) + Math.sin(T * .8) * .3);
+  bloom.position.set(0, 1.6, -3); bloom.material.opacity = p.bloom * .16; bloom.material.color.copy(col);
+
+  rings.forEach((r, i) => { const ph = ((T / 9) + i / rings.length) % 1; r.scale.setScalar(.6 + ph * 40); r.material.opacity = p.wave * (1 - ph) * .7 * (.7 + level); });
+
+  const A = heart.position;
+  threads.forEach((l, k) => {
+    const a = l.geometry.attributes.position, ang = k / threads.length * Math.PI * 2 + T * .15;
+    for (let i = 0; i < SEG; i++) {
+      const u = i / (SEG - 1), bulge = Math.sin(Math.PI * u) * (.4 + p.dist * .05);
+      tmp.lerpVectors(A, B, u); tmp.x += Math.cos(ang + u * 3) * bulge; tmp.y += Math.sin(ang + u * 3) * bulge; a.setXYZ(i, tmp.x, tmp.y, tmp.z);
+    }
+    a.needsUpdate = true; l.material.opacity = p.thread * .5; l.visible = p.thread > .01;
+  });
+
+  if (!renderer.xr.isPresenting) { camera.rotation.set(-pitch, -yaw, 0, 'YXZ'); }
+
+  $('clock').textContent = fmt(t) + ' / ' + fmt(DUR); $('seek').value = t;
+  if (p.i !== lastPh) { lastPh = p.i; $('phaseName').textContent = p.n; document.querySelectorAll('#phases li').forEach(li => li.classList.toggle('on', +li.dataset.i === p.i)); }
+  if (caps.length && !renderer.xr.isPresenting) {
+    let ci = -1; for (let i = 0; i < caps.length && caps[i].start <= t; i++) ci = i;
+    const show = ci >= 0 && t < caps[ci].end + 3;
+    if (ci !== lastCap || !show) { lastCap = show ? ci : -1; $('cap').style.opacity = show ? 1 : 0; if (show) $('cap').textContent = caps[ci].text; }
+  }
+  renderer.render(scene, camera);
+});
+}
+</script>
+</body>
+</html>
