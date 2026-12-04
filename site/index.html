@@ -45,6 +45,8 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 #phases li.on span:first-child{color:var(--gold)}
 #note{font-size:13px;color:var(--dim);margin-top:12px}
 #card.min #intro,#card.min #phases,#card.min #note{display:none}
+#diag{font-size:13px;color:var(--gold);margin-top:8px;overflow-wrap:anywhere}
+#diag:empty{display:none}
 #card.min{padding:14px 16px}
 </style>
 <section id="card">
@@ -66,6 +68,7 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
   <input type="range" id="seek" min="0" max="2054" step="1" value="0" aria-label="Position" style="width:100%;accent-color:var(--gold)">
   <div class="file"><span id="clock">00:00</span> · <span id="phaseName">Arrive</span></div>
   <ol id="phases"></ol>
+  <div id="diag" role="status" aria-live="polite"></div>
   <div id="note">Drag to look around on screen. In a headset, press Enter VR. The audio is not included: load your own copy of the recording. It is remembered on this device after the first time.</div>
 </section>
 
@@ -274,17 +277,28 @@ canvas.addEventListener('pointerup', () => drag = null);
 let xrOK = false;
 // Installed as the Quest app (an immersive PWA), the page has the Digital Goods API and
 // launches straight into VR; in a normal browser tab it waits for the Enter VR button.
-const inQuestApp = window.getDigitalGoodsService !== undefined;
-const xrSupported = navigator.xr ? navigator.xr.isSessionSupported('immersive-vr').catch(() => false) : Promise.resolve(false);
+const inQuestApp = window.getDigitalGoodsService !== undefined || matchMedia('(display-mode: standalone)').matches;
+const xrSupported = navigator.xr ? navigator.xr.isSessionSupported('immersive-vr').catch(e => 'error: ' + e.message) : Promise.resolve('no WebXR');
+// A status line on the page, so a problem on the headset is visible rather than a silent button
+const diag = {xr: navigator.xr ? 'WebXR yes' : 'no WebXR', vr: 'checking VR…', where: inQuestApp ? 'Quest app' : 'browser tab', last: ''};
+function showDiag(k, v) { if (k) diag[k] = v; $('diag').textContent = [diag.xr, diag.vr, diag.where, diag.last].filter(Boolean).join(' · '); }
+showDiag();
 xrSupported.then(ok => {
-  xrOK = ok;
-  if (!ok) { $('vr').textContent = 'VR not available here'; $('note').textContent = 'This window cannot open VR. On a Quest, open this page in the Browser app, or launch the installed The Box VR app.'; }
-  else $('vr').disabled = false;   // works without audio too: the visuals then run in real time, silently
+  xrOK = ok === true;
+  showDiag('vr', ok === true ? 'VR supported' : 'VR reported ' + (ok === false ? 'unsupported' : ok));
+  if (!navigator.xr) { $('vr').textContent = 'VR not available here'; $('note').textContent = 'This browser has no WebXR. On a Quest, open this page in the Browser app.'; return; }
+  // Some Quest windows under-report support, so the button always lets you try
+  $('vr').disabled = false;   // works without audio too: the visuals then run in real time, silently
+  if (!xrOK) $('vr').textContent = 'Try Enter VR';
 });
 async function enterVR() {
+  if (renderer.xr.isPresenting) return;
+  showDiag('last', 'starting VR…');
   try {
     const s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures: ['local-floor', 'hand-tracking']});
-    await renderer.xr.setSession(s);
+    try { await renderer.xr.setSession(s); }
+    catch (e) { renderer.xr.setReferenceSpaceType('local'); await renderer.xr.setSession(s); }   // no floor tracking: fall back
+    showDiag('last', 'in VR');
     if (hasAudio) { simRate = 0; startAudio(); } else { simT = 0; simRate = 1; }
     setTimeout(() => {
       if (hasAudio) toast('A / X: captions    B / Y: pause    stick: skip 30 s', 7);
@@ -292,11 +306,15 @@ async function enterVR() {
     }, 1500);
     // hand tracking has no buttons: a pinch toggles captions
     s.addEventListener('select', e => { if (!e.inputSource.gamepad || e.inputSource.hand) toggleCaptions(); });
-    s.addEventListener('end', () => { aud.pause(); $('card').classList.remove('min'); resize(); });
-  } catch (err) { $('note').textContent = 'Could not start VR: ' + err.message; }
+    s.addEventListener('end', () => { aud.pause(); $('card').classList.remove('min'); showDiag('last', 'left VR'); resize(); });
+  } catch (err) {
+    $('card').classList.remove('min');
+    showDiag('last', 'could not start VR: ' + (err && (err.name + ' ' + err.message)));
+    $('note').textContent = inQuestApp ? 'Tap Enter VR to start.' : 'Could not start VR. Check the gold status line above.';
+  }
 }
 $('vr').addEventListener('click', enterVR);
-if (inQuestApp) Promise.all([audioReady, capsReady, xrSupported]).then(([, , ok]) => { if (ok) enterVR(); });
+if (inQuestApp) Promise.all([audioReady, capsReady, xrSupported]).then(() => { if (navigator.xr) enterVR(); });
 
 // ---------- loop ----------
 // VR caption panel: outlined, see-through text low in view. It floats in the world and
