@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Stamp the page with the build
-        run: sed -i "s/__BUILD__/${GITHUB_SHA::7}/" site/index.html
+        run: sed -i "s/__BUILD__/${GITHUB_SHA::7}/" site/index.html site/sw.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

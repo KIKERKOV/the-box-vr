@@ -19,8 +19,7 @@ window.__xrEarly = (function () {
   } catch (e) { window.__xrEarlyErr = e; return Promise.resolve(null); }
 })();
 </script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="vendor/fonts/fonts.css" rel="stylesheet">
 <style>
 /* VOICE: hushed, spacious, few words
    IDEA: a planetarium dome before the lights go down
@@ -98,7 +97,7 @@ body.nodiag #diag{display:none}
 
 <audio id="aud" preload="auto"></audio>
 
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 <script type="module">
 import * as THREE from 'three';
 {
@@ -204,6 +203,8 @@ for (const ev of ['pointermove', 'pointerdown', 'keydown', 'touchstart']) addEve
 aud.addEventListener('play', wake); aud.addEventListener('pause', wake);
 // The status line is for headsets; on a computer it only appears when the page is opened with #debug
 const onHeadset = /OculusBrowser|Quest|Pico|VR/i.test(navigator.userAgent);
+// Keep the app on the device for offline use (not inside another page's frame)
+try { if ('serviceWorker' in navigator && window.self === window.top) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch {}
 if (!onHeadset && location.hash !== '#debug') document.body.classList.add('nodiag');
 function ensureAudioGraph() {
   if (actx) return;

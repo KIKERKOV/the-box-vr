@@ -28,7 +28,7 @@ On screen, the **C** key also toggles captions.
 
 Tap **Load captions** and choose a `transcript.json`, a list of `{"start": seconds, "end": seconds, "text": "..."}`. Captions appear as outlined, see-through text at the bottom of the screen, and inside VR as a panel that floats low in your view and eases after your gaze. **Captions on/off** toggles them. Like the audio, the file is remembered on the device. No transcript is included in this repo.
 
-The APK wraps the hosted web app (GitHub Pages), so it needs an internet connection.
+The APK wraps the hosted web app (GitHub Pages). After the first launch with internet, the app, its 3D library, fonts, your audio and captions are all kept on the headset, so it also runs offline. When online it picks up updates automatically.
 
 You can also skip the APK and open the GitHub Pages URL directly in the Quest browser.
 
