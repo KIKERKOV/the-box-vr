@@ -59,6 +59,10 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 #card.min #intro,#card.min #phases,#card.min #note{display:none}
 #diag{font-size:15px;line-height:1.4;color:var(--gold);margin:0 0 10px;overflow-wrap:anywhere}
 #diag:empty{display:none}
+#card{transition:opacity .8s}
+body.idle #card{opacity:0;pointer-events:none}
+body.idle{cursor:none}
+body.nodiag #diag{display:none}
 #card.min{padding:14px 16px}
 </style>
 <section id="card">
@@ -185,7 +189,22 @@ function togglePlay() {
   if (aud.paused) { startAudio(); toast('Playing'); } else { aud.pause(); toast('Paused'); }
 }
 $('capBtn').addEventListener('click', toggleCaptions);
-addEventListener('keydown', e => { if (e.key === 'c' || e.key === 'C') toggleCaptions(); });
+addEventListener('keydown', e => {
+  if (e.key === 'c' || e.key === 'C') toggleCaptions();
+  if (e.key === 'f' || e.key === 'F') { try { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); } catch {} }
+  if (e.key === ' ' && hasAudio && e.target === document.body) { e.preventDefault(); $('play').click(); }
+});
+// While it plays on screen, the controls fade out; moving the mouse, tapping or a key brings them back
+let idleTimer = 0;
+function wake() {
+  document.body.classList.remove('idle'); clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if ((hasAudio && !aud.paused) || simRate) document.body.classList.add('idle'); }, 3000);
+}
+for (const ev of ['pointermove', 'pointerdown', 'keydown', 'touchstart']) addEventListener(ev, wake, {passive: true});
+aud.addEventListener('play', wake); aud.addEventListener('pause', wake);
+// The status line is for headsets; on a computer it only appears when the page is opened with #debug
+const onHeadset = /OculusBrowser|Quest|Pico|VR/i.test(navigator.userAgent);
+if (!onHeadset && location.hash !== '#debug') document.body.classList.add('nodiag');
 function ensureAudioGraph() {
   if (actx) return;
   try {
@@ -200,17 +219,20 @@ let audioBlocked = false;
 async function startAudio() {
   ensureAudioGraph();
   try { await actx.resume(); await aud.play(); audioBlocked = false; }
-  catch { audioBlocked = true; if (renderer && renderer.xr.isPresenting) toast('Press any button to start the audio', 8); }
+  catch { audioBlocked = true; }
   $('card').classList.add('min');
 }
 $('play').addEventListener('click', () => {
   if (!hasAudio) return;
-  if (aud.paused) { startAudio(); $('play').textContent = 'Pause'; }
+  if (aud.paused) {
+    startAudio(); $('play').textContent = 'Pause';
+    try { if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); } catch {}
+  }
   else { aud.pause(); $('play').textContent = 'Play on screen'; $('card').classList.remove('min'); }
 });
 $('preview').addEventListener('click', () => {
   if (hasAudio) aud.pause();
-  simRate = simRate ? 0 : 30; $('preview').textContent = simRate ? 'Stop preview' : 'Preview 30×';
+  simRate = simRate ? 0 : 30; $('preview').textContent = simRate ? 'Stop preview' : 'Preview 30×'; wake();
 });
 const now = () => hasAudio && !simRate ? aud.currentTime : simT;
 function seek(t) { if (hasAudio && !simRate) aud.currentTime = t; else simT = t; }
@@ -314,6 +336,7 @@ xrSupported.then(ok => {
   // Some Quest windows under-report support, so the button always lets you try
   $('vr').disabled = false;   // works without audio too: the visuals then run in real time, silently
   if (!xrOK) $('vr').textContent = 'Try Enter VR';
+  if (!xrOK && !onHeadset && !inQuestApp) $('vr').hidden = true;   // a computer with no headset: nothing to enter
   // Opened as a flat app window where the headset refuses VR: this is the old windowed (2D) build
   if (!xrOK && inQuestApp && !framed) {
     $('note').innerHTML = '<b style="color:var(--gold)">This is the old windowed version of the app, which the Quest does not let into VR.</b> '
@@ -332,8 +355,7 @@ async function enterVR(early) {
     showDiag('last', 'in VR');
     if (hasAudio) { simRate = 0; startAudio(); } else { simT = 0; simRate = 1; }
     setTimeout(() => {
-      if (hasAudio) toast('A / X: captions    B / Y: pause    stick: skip 30 s', 7);
-      else notice('No audio on this headset yet.\nOpen kikerkov.github.io/the-box-vr in the Browser app, tap Load MP3 (and Load captions), then reopen The Box VR.');
+      if (!hasAudio) notice('No audio on this headset yet.\nOpen kikerkov.github.io/the-box-vr in the Browser app, tap Load MP3 (and Load captions), then reopen The Box VR.');
     }, 1500);
     // hand tracking has no buttons: a pinch toggles captions
     s.addEventListener('select', e => { if (audioBlocked && hasAudio) { audioBlocked = false; startAudio(); return; } if (!e.inputSource.gamepad || e.inputSource.hand) toggleCaptions(); });
@@ -380,7 +402,10 @@ function outlineText(c, l, x, y, halo, line) {
   c.fillStyle = 'rgba(255,255,255,.1)'; c.fillText(l, x, y);                       // almost clear fill: the scene shows through
   c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = line; c.strokeText(l, x, y); // the outline itself
 }
-function toast(msg, secs = 2.5) {
+let pulse = 0;
+// In VR there is no text: each press is acknowledged by a soft pulse of the heart light
+function toast() { pulse = 1; }
+function oldToast(msg, secs = 2.5) {
   const c = tip.ctx, W = tip.cv.width, H = tip.cv.height;
   c.clearRect(0, 0, W, H); c.font = '600 72px Figtree, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
   outlineText(c, msg, W / 2, H / 2, 10, 3); tip.tex.needsUpdate = true;
@@ -441,7 +466,9 @@ renderer.setAnimationLoop(() => {
   past.visible = p.past > .01; past.userData.l.material.opacity = p.past * .7;
   past.position.set(-6, -2 - (1 - p.past) * 10, -24); past.rotation.y = T * .05;
 
-  heart.position.set(0, 1.2, -1.6); heart.material.opacity = p.glow * .55 * (.7 + level); heart.scale.setScalar(.25 + p.glow * .35 + level * .2);
+  pulse = Math.max(0, pulse - dt * 1.6);
+  const waitGlow = audioBlocked && hasAudio && renderer.xr.isPresenting ? .25 + .25 * Math.sin(T * 2.5) : 0;   // breathing light: press any button
+  heart.position.set(0, 1.2, -1.6); heart.material.opacity = Math.min(1, p.glow * .55 * (.7 + level) + pulse * .6 + waitGlow); heart.scale.setScalar(.25 + p.glow * .35 + level * .2 + pulse * .25 + waitGlow * .3);
   B.set(0, 1.5 + p.dist * .04, -p.dist); fut.position.copy(B);
   fut.material.opacity = p.fut; fut.scale.setScalar(2 + 4 * (1 - p.dist / 80) + Math.sin(T * .8) * .3);
   bloom.position.set(0, 1.6, -3); bloom.material.opacity = p.bloom * .16; bloom.material.color.copy(col);
