@@ -62,13 +62,26 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 body.idle #card{opacity:0;pointer-events:none}
 body.idle{cursor:none}
 body.nodiag #diag{display:none}
+button[aria-pressed=true]{background:rgba(242,196,109,.18);border-color:rgba(242,196,109,.6)}
+#prac{display:grid;gap:10px;margin:4px 0 12px}
+#prac[hidden]{display:none}
+.fld{display:grid;gap:4px;font-size:14px;color:var(--dim)}
+.fld select,.fld input{font:16px Figtree,system-ui,sans-serif;min-height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink)}
+.fld option{background:#14132a}
+#pProg b{color:var(--gold);font-weight:600}
+#card.min #prac{display:none}
+body.practice #fname,body.practice #fullFiles,body.practice #preview,body.practice #seek,body.practice #phases,body.practice #capBtn{display:none}
 #card.min{padding:14px 16px}
 </style>
 <section id="card">
   <div id="intro">
     <h1>The Box</h1>
     <p>A WebXR space that follows the meditation: the walls of the box dissolve, awareness widens into endless space, then a distant light of the future you draws close.</p>
-    <div class="row">
+    <div class="row" role="group" aria-label="Mode">
+      <button id="modeFull" aria-pressed="true">Full meditation</button>
+      <button id="modePrac" aria-pressed="false">Practice (tutorial)</button>
+    </div>
+    <div class="row" id="fullFiles">
       <label class="btn">Load MP3<input type="file" id="mp3" accept="audio/*"></label>
       <label class="btn">Load captions<input type="file" id="tx" accept=".json,application/json"></label>
       <button id="capBtn" aria-pressed="true" disabled>Captions on</button>
@@ -82,6 +95,13 @@ body.nodiag #diag{display:none}
     <button id="preview">Preview 30×</button>
   </div>
   <div id="diag" role="status" aria-live="polite"></div>
+  <div id="prac" hidden>
+    <label class="fld">Step<select id="pStep"></select></label>
+    <label class="fld">Length<select id="pLen"><option value="10">10 min</option><option value="20" selected>20 min</option><option value="30">30 min</option></select></label>
+    <label class="fld">Emotion you want to let go of (optional)<input id="pFrom" maxlength="60" placeholder="for example: worry"></label>
+    <label class="fld">The new you you're rehearsing (optional)<input id="pTo" maxlength="80" placeholder="for example: calm and generous"></label>
+    <div class="file" id="pProg"></div>
+  </div>
   <input type="range" id="seek" min="0" max="2054" step="1" value="0" aria-label="Position" style="width:100%;accent-color:var(--gold)">
   <div class="file"><span id="clock">00:00</span> · <span id="phaseName">Arrive</span></div>
   <ol id="phases"></ol>
@@ -223,20 +243,191 @@ function toggleCaptions() {
   toast(capsOn ? 'Captions on' : 'Captions off');
 }
 function togglePlay() {
+  if (mode === 'practice') { pausePractice(pr.running); return; }
   if (!hasAudio) return;
   if (aud.paused) { startAudio(); toast('Playing'); } else { aud.pause(); toast('Paused'); }
 }
+
+// ---------- Practice (tutorial) mode ----------
+// The seven steps of the method, practised one at a time on a 4-week path. Each session opens
+// with a short induction (except the induction step itself), spends most of its time on one
+// step with slow, widely spaced prompts, then closes. Prompts are written for this app.
+// {X} = the emotion you're letting go of, {Y} = the new you you're rehearsing.
+const STEPS = [
+ {name: 'Induction', week: 1, days: 5, vt: [0, 480], p: [
+  'Sit upright, close your eyes and breathe slowly. Let each exhale grow a little longer.',
+  'Feel the top of your head. Not a picture of it: the sensation of it.',
+  'Now the space your head takes up. Its weight, its volume, its outline in space.',
+  'Move down slowly: face, throat, shoulders. Feel each one from the inside.',
+  'Arms, hands, chest, belly. Notice weight, warmth and stillness.',
+  'Hips, legs, feet. Then your whole body at once.',
+  'Feel the space around your body: where the body ends and space begins.',
+  'Widen to the space of the room, then beyond it. Soft, open focus.',
+  'Each time a thought pulls you away, return to sensing. That return is the skill.',
+  'Rest here, sensing rather than thinking. Stay present.']},
+ {name: 'Recognising', week: 2, days: 2, vt: [640, 950], p: [
+  'Bring to mind one emotion you want to stop living by: {X}.',
+  'Where do you feel it in the body? Just find it. No need to change it yet.',
+  'Which thoughts usually follow this feeling? Watch them arrive.',
+  'You are not this feeling. You are the one noticing it.',
+  'Stay curious, not critical. Seeing it clearly is today\'s whole practice.']},
+ {name: 'Admitting and declaring', week: 2, days: 2, vt: [950, 1120], p: [
+  'Turn inward to the intelligence that gives you life. Tell it honestly who you have been: someone living by {X}.',
+  'Admit what you usually hide. Honesty, not shame. It already knows you.',
+  'Let yourself be seen without judgement.',
+  'Now declare it: name the emotion, out loud if you can, and release it from the body.',
+  'Feel the energy that held it begin to loosen.']},
+ {name: 'Surrendering', week: 2, days: 2, vt: [1300, 1440], p: [
+  'Offer {X} to something greater than you. Ask it to resolve this in the way that\'s right.',
+  'Let go of how it will happen. That part is not yours to manage.',
+  'Relax the body as if the weight were being lifted from you.',
+  'Feel how you would feel if it were already gone: relief, lightness.',
+  'Rest in trust. Nothing to do.']},
+ {name: 'Observing and reminding', week: 3, days: 3, vt: [1190, 1300], p: [
+  'Watch the old self as if from outside: how it thinks, speaks and acts when it feels {X}.',
+  'What do you say to yourself in that state? Hear the voice without believing it.',
+  'Notice it without reacting. A program you can observe is one you are no longer running.',
+  'Remind yourself who you no longer choose to be.',
+  'Make that decision firmly, and feel it in the body.']},
+ {name: 'Redirecting', week: 3, days: 3, vt: [1250, 1360], p: [
+  'Picture tomorrow morning. The old feeling starts to rise. Inwardly, say: change.',
+  'Now midday, busy or driving. It rises again. Change.',
+  'Now evening, getting into bed. It rises. Change.',
+  'Each time you change it, the old pattern weakens.',
+  'Feel the freedom of choosing your state.']},
+ {name: 'Creating and rehearsing', week: 4, days: 5, vt: [1440, 1900], p: [
+  'What is the greatest version of you? {Y}',
+  'How does that person sit, breathe and speak? Become them now.',
+  'How do they meet a difficult moment? Rehearse it in detail.',
+  'Let the feeling of being them grow in your chest: gratitude, joy, love.',
+  'Feel it as already true. Your body cannot tell rehearsal from life.',
+  'Memorise this state so you can return to it during the day.']},
+];
+const CLOSE = 'Gently come back. Carry this state into the next hour.';
+let mode = 'full'; try { mode = localStorage.getItem('thebox-mode') === 'practice' ? 'practice' : 'full'; } catch {}
+const pr = {step: 0, len: 20, pt: 0, total: 1200, running: false, done: false, logged: false, segs: [], flash: null};
+const store = {get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+               set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }};
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+function daysFor(i) { return new Set(store.get('thebox-log', []).filter(e => e.s === i).map(e => e.d)).size; }
+function suggested() { for (let i = 0; i < STEPS.length; i++) if (daysFor(i) < STEPS[i].days) return i; return STEPS.length - 1; }
+function streak() {
+  const days = new Set(store.get('thebox-log', []).map(e => e.d)); let n = 0; const d = new Date();
+  if (!days.has(today())) d.setDate(d.getDate() - 1);
+  for (;;) { const k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); if (!days.has(k)) break; n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+function personal(text) {
+  const X = ($('pFrom').value || '').trim(), Y = ($('pTo').value || '').trim();
+  return text.replace('{X}', X || 'that old feeling').replace('{Y}', Y ? 'Perhaps: ' + Y + '.' : 'Picture them clearly.');
+}
+function buildSession() {
+  const st = STEPS[pr.step], total = pr.len * 60, close = 60;
+  const ind = pr.step === 0 ? 0 : Math.min(300, total * .3), main = total - ind - close, segs = [];
+  if (ind) { const ip = [0, 1, 3, 6, 7, 8].map(i => STEPS[0].p[i]); ip.forEach((t, k) => segs.push({at: k * ind / ip.length, h: 'Induction', b: t})); }
+  st.p.forEach((t, k) => segs.push({at: ind + k * main / st.p.length, h: st.name, b: t}));
+  segs.push({at: total - close, h: 'Closing', b: CLOSE});
+  Object.assign(pr, {total, ind, main, segs, pt: 0, done: false, logged: false});
+}
+function practiceVT(t) {   // which moment of the visual journey matches this point of the session
+  const st = STEPS[pr.step], lerp = (a, b, u) => a + (b - a) * Math.min(1, Math.max(0, u));
+  if (t < pr.ind) return lerp(0, 480, t / pr.ind);
+  return lerp(st.vt[0], st.vt[1], (t - pr.ind) / pr.main);
+}
+function practicePrompt() {
+  if (pr.flash && pr.pt < pr.flash.until) return pr.flash;
+  if (pr.done) return {i: 'done', h: 'Session complete', b: STEPS[pr.step].name + ' practised today. Rest here as long as you like.'};
+  for (let i = pr.segs.length - 1; i >= 0; i--) if (pr.pt >= pr.segs[i].at) return pr.pt - pr.segs[i].at < 30 ? {i, h: pr.segs[i].h, b: personal(pr.segs[i].b)} : null;
+  return null;
+}
+// soft drone and chime, made in the browser (no recording needed)
+let pad = null;
+function startPad() {
+  ensureAudioGraph(); if (!actx) return;
+  actx.resume().catch(() => {});
+  if (!pad) {
+    const g = actx.createGain(); g.gain.value = 0; g.connect(actx.destination);
+    const lfo = actx.createOscillator(), lg = actx.createGain(); lfo.frequency.value = .08; lg.gain.value = .012; lfo.connect(lg); lg.connect(g.gain); lfo.start();
+    for (const [f, v] of [[110, .5], [164.8, .3], [220.5, .15]]) { const o = actx.createOscillator(), og = actx.createGain(); o.type = 'sine'; o.frequency.value = f; og.gain.value = v; o.connect(og); og.connect(g); o.start(); }
+    pad = g;
+  }
+  pad.gain.setTargetAtTime(.035, actx.currentTime, 2);
+}
+function stopPad() { if (pad && actx) pad.gain.setTargetAtTime(0, actx.currentTime, 1.5); }
+function chime() {
+  ensureAudioGraph(); if (!actx) return;
+  const t0 = actx.currentTime;
+  for (const [f, v] of [[528, .07], [792, .03]]) {
+    const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(v, t0 + .02); g.gain.exponentialRampToValueAtTime(.0001, t0 + 5); o.connect(g); g.connect(actx.destination); o.start(t0); o.stop(t0 + 5.2);
+  }
+}
+function startPractice() {
+  aud.pause(); simRate = 0; buildSession(); pr.running = true; startPad(); chime();
+  $('play').textContent = 'Pause'; $('card').classList.add('min'); lastTip = -2; wake();
+}
+function pausePractice(pause) {
+  if (pr.done) { startPractice(); return; }
+  pr.running = !pause; if (pause) stopPad(); else startPad(); pulse = 1;
+  $('play').textContent = pause ? 'Resume' : 'Pause'; if (pause) $('card').classList.remove('min'); wake();
+}
+function logPractice() {
+  if (pr.logged || pr.pt < pr.total * .6) return;
+  pr.logged = true; const log = store.get('thebox-log', []); log.push({d: today(), s: pr.step, m: Math.round(pr.pt / 60)}); store.set('thebox-log', log); renderPractice();
+}
+function practiceTick(dt) {
+  if (!pr.running) return;
+  pr.pt += dt;
+  if (pr.pt >= pr.total) { pr.pt = pr.total; pr.running = false; pr.done = true; logPractice(); stopPad(); chime(); $('play').textContent = 'Start again'; $('card').classList.remove('min'); wake(); }
+}
+function setStep(i, announce) {
+  pr.step = (i + STEPS.length) % STEPS.length; $('pStep').value = pr.step;
+  if (announce) { const was = pr.running; buildSession(); pr.running = was; pr.flash = {i: 'flash' + pr.step, h: 'Week ' + STEPS[pr.step].week + ' · ' + STEPS[pr.step].name, b: 'Step ' + (pr.step + 1) + ' of 7. Thumbstick up or down changes the step.', until: 6}; chime(); }
+}
+function renderPractice() {
+  const sug = suggested();
+  $('pStep').innerHTML = STEPS.map((st, i) => '<option value="' + i + '">Week ' + st.week + ' · ' + st.name + (i === sug ? ' (suggested)' : '') + ' — ' + daysFor(i) + '/' + st.days + ' days</option>').join('');
+  $('pStep').value = pr.step;
+  const n = store.get('thebox-log', []).length, sk = streak();
+  $('pProg').innerHTML = 'Suggested today: <b></b>. ' + n + ' session' + (n === 1 ? '' : 's') + ' so far' + (sk ? ', ' + sk + '-day streak.' : '.');
+  $('pProg').querySelector('b').textContent = STEPS[sug].name;
+}
+function setMode(m, fromVR) {
+  if (m === mode && !fromVR) { applyModeUI(); return; }
+  if (mode === 'practice') { logPractice(); pr.running = false; stopPad(); }
+  mode = m; try { localStorage.setItem('thebox-mode', m); } catch {}
+  applyModeUI(); lastTip = -2; lastCap = -2;
+  if (fromVR) {
+    if (m === 'practice') { noteUntil = 0; startPractice(); pr.flash = {i: 'mode', h: 'Practice · ' + STEPS[pr.step].name, b: 'Hold a grip to return to the full meditation. Thumbstick up or down changes the step.', until: 8}; }
+    else { pr.flash = null; if (hasAudio) startAudio(); else { simT = 0; simRate = 1; } }
+    pulse = 1; chime();
+  } else { aud.pause(); $('play').textContent = m === 'practice' ? 'Start practice on screen' : 'Play on screen'; }
+}
+function applyModeUI() {
+  const p = mode === 'practice';
+  document.body.classList.toggle('practice', p); $('prac').hidden = !p;
+  $('modeFull').setAttribute('aria-pressed', !p); $('modePrac').setAttribute('aria-pressed', p);
+  $('play').disabled = p ? false : !hasAudio;
+  if (p) renderPractice();
+}
+$('modeFull').addEventListener('click', () => setMode('full'));
+$('modePrac').addEventListener('click', () => setMode('practice'));
+$('pStep').addEventListener('change', e => { pr.step = +e.target.value; pr.done = false; pr.running = false; stopPad(); $('play').textContent = 'Start practice on screen'; });
+$('pLen').addEventListener('change', e => { pr.len = +e.target.value; store.set('thebox-len', pr.len); });
+for (const id of ['pFrom', 'pTo']) { $(id).value = store.get('thebox-' + id, ''); $(id).addEventListener('input', e => store.set('thebox-' + id, e.target.value)); }
+if (location.hash === '#test') window.__pr = pr;   // for automated tests only
+pr.len = store.get('thebox-len', 20); $('pLen').value = pr.len; pr.step = suggested(); buildSession();
 $('capBtn').addEventListener('click', toggleCaptions);
 addEventListener('keydown', e => {
   if (e.key === 'c' || e.key === 'C') toggleCaptions();
   if (e.key === 'f' || e.key === 'F') { try { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); } catch {} }
-  if (e.key === ' ' && hasAudio && e.target === document.body) { e.preventDefault(); $('play').click(); }
+  if (e.key === ' ' && (hasAudio || mode === 'practice') && e.target === document.body) { e.preventDefault(); $('play').click(); }
 });
 // While it plays on screen, the controls fade out; moving the mouse, tapping or a key brings them back
 let idleTimer = 0;
 function wake() {
   document.body.classList.remove('idle'); clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => { if ((hasAudio && !aud.paused) || simRate) document.body.classList.add('idle'); }, 3000);
+  idleTimer = setTimeout(() => { if ((hasAudio && !aud.paused) || simRate || (mode === 'practice' && pr.running)) document.body.classList.add('idle'); }, 3000);
 }
 for (const ev of ['pointermove', 'pointerdown', 'keydown', 'touchstart']) addEventListener(ev, wake, {passive: true});
 aud.addEventListener('play', wake); aud.addEventListener('pause', wake);
@@ -263,6 +454,11 @@ async function startAudio() {
   $('card').classList.add('min');
 }
 $('play').addEventListener('click', () => {
+  if (mode === 'practice') {
+    if (!pr.running && !pr.done && pr.pt === 0) { startPractice(); try { if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); } catch {} }
+    else pausePractice(pr.running);
+    return;
+  }
   if (!hasAudio) return;
   if (aud.paused) {
     startAudio(); $('play').textContent = 'Pause';
@@ -279,6 +475,7 @@ function seek(t) { if (hasAudio && !simRate) aud.currentTime = t; else simT = t;
 $('seek').addEventListener('input', e => seek(+e.target.value));
 $('phases').addEventListener('click', e => { const li = e.target.closest('li'); if (li) seek(K[+li.dataset.i].t + .5); });
 
+applyModeUI();
 // ---------- 3D ----------
 const clock = new THREE.Clock();
 const canvas = $('c');
@@ -358,8 +555,8 @@ const inQuestApp = window.getDigitalGoodsService !== undefined || matchMedia('(d
 const xrSupported = navigator.xr ? navigator.xr.isSessionSupported('immersive-vr').catch(e => 'error: ' + e.message) : Promise.resolve('no WebXR');
 // A status line on the page, so a problem on the headset is visible rather than a silent button
 const BUILD = '__BUILD__';
-const mode = ['fullscreen', 'standalone', 'minimal-ui', 'browser'].find(m => matchMedia('(display-mode: ' + m + ')').matches) || '?';
-const diag = {build: 'page ' + BUILD, xr: navigator.xr ? 'WebXR yes' : 'no WebXR', vr: 'checking VR…', where: (inQuestApp ? 'Quest app' : 'browser tab') + ' (' + mode + (window.getDigitalGoodsService ? ', app API' : '') + ')', last: ''};
+const dispMode = ['fullscreen', 'standalone', 'minimal-ui', 'browser'].find(m => matchMedia('(display-mode: ' + m + ')').matches) || '?';
+const diag = {build: 'page ' + BUILD, xr: navigator.xr ? 'WebXR yes' : 'no WebXR', vr: 'checking VR…', where: (inQuestApp ? 'Quest app' : 'browser tab') + ' (' + dispMode + (window.getDigitalGoodsService ? ', app API' : '') + ')', last: ''};
 function showDiag(k, v) { if (k) diag[k] = v; $('diag').textContent = [diag.build, diag.xr, diag.vr, diag.where, diag.last].filter(Boolean).join(' · '); }
 showDiag();
 // Inside another page's frame (for example the claude.ai viewer) the browser does not let the page start VR
@@ -393,13 +590,14 @@ async function enterVR(early) {
     try { await renderer.xr.setSession(s); }
     catch (e) { renderer.xr.setReferenceSpaceType('local'); await renderer.xr.setSession(s); }   // no floor tracking: fall back
     showDiag('last', 'in VR');
-    if (hasAudio) { simRate = 0; startAudio(); } else { simT = 0; simRate = 1; }
+    if (mode === 'practice') startPractice();
+    else if (hasAudio) { simRate = 0; startAudio(); } else { simT = 0; simRate = 1; }
     setTimeout(() => {
-      if (!hasAudio) notice('No audio on this headset yet.\nOpen kikerkov.github.io/the-box-vr in the Browser app, tap Load MP3 (and Load captions), then reopen The Box VR.');
+      if (!hasAudio && mode !== 'practice') notice('No audio on this headset yet.\nOpen kikerkov.github.io/the-box-vr in the Browser app, tap Load MP3 (and Load captions), then reopen The Box VR.');
     }, 1500);
     // hand tracking has no buttons: a pinch toggles captions
-    s.addEventListener('select', e => { if (audioBlocked && hasAudio) { audioBlocked = false; startAudio(); return; } if (!e.inputSource.gamepad || e.inputSource.hand) toggleCaptions(); });
-    s.addEventListener('end', () => { aud.pause(); $('card').classList.remove('min'); showDiag('last', 'left VR'); resize(); });
+    s.addEventListener('select', e => { if (audioBlocked && hasAudio) { audioBlocked = false; startAudio(); return; } if (!e.inputSource.gamepad || e.inputSource.hand) (mode === 'practice' ? toggleTips : toggleCaptions)(); });
+    s.addEventListener('end', () => { aud.pause(); if (mode === 'practice') { logPractice(); pr.running = false; stopPad(); $('play').textContent = 'Resume'; } $('card').classList.remove('min'); showDiag('last', 'left VR'); resize(); });
   } catch (err) {
     $('card').classList.remove('min');
     showDiag('last', 'could not start VR: ' + (err && (err.name + ' ' + err.message)));
@@ -477,16 +675,23 @@ function follow(p, dist, drop, dt, first) {
 }
 // controllers: A/X captions, B/Y pause, thumbstick left/right skips 30 s
 const held = {};
-function pollPads(session) {
+function pollPads(session, dt) {
   for (const src of session.inputSources) {
     const g = src.gamepad; if (!g) continue;
     const k = src.handedness, b = g.buttons, h = held[k] || (held[k] = {});
     const press = (i, fn) => { const on = !!(b[i] && b[i].pressed); if (on && !h[i]) fn(); h[i] = on; };
     if (audioBlocked && hasAudio && b.some(x => x && x.pressed)) { audioBlocked = false; startAudio(); }
-    press(4, toggleCaptions); press(5, togglePlay); press(3, toggleTips);
+    if (actx && actx.state === 'suspended' && b.some(x => x && x.pressed)) actx.resume().catch(() => {});   // practice tone blocked until a press
+    press(4, mode === 'practice' ? toggleTips : toggleCaptions); press(5, togglePlay); press(3, toggleTips);
+    // hold a grip for 1.2 s to switch between the full meditation and practice
+    if (b[1] && b[1].pressed) { h.grip = (h.grip || 0) + dt; if (h.grip > 1.2 && !h.gripDone) { h.gripDone = true; setMode(mode === 'practice' ? 'full' : 'practice', true); } }
+    else { h.grip = 0; h.gripDone = false; }
     const x = g.axes[2] || 0, dir = x > .75 ? 1 : x < -.75 ? -1 : 0;
-    if (dir && !h.stick) { seek(Math.max(0, Math.min(DUR, now() + dir * 30))); toast(dir > 0 ? '+30 s' : '−30 s', 1.2); }
+    if (dir && !h.stick) { if (mode === 'practice') pr.pt = Math.max(0, Math.min(pr.total - 1, pr.pt + dir * 30)); else seek(Math.max(0, Math.min(DUR, now() + dir * 30))); toast(); }
     h.stick = dir;
+    const y = g.axes[3] || 0, ydir = y > .75 ? 1 : y < -.75 ? -1 : 0;   // up = previous step, down = next
+    if (ydir && !h.sticky && mode === 'practice') setStep(pr.step + ydir, true);
+    h.sticky = ydir;
   }
 }
 function drawCaption(text) {
@@ -508,7 +713,9 @@ const B = new THREE.Vector3(), tmp = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(.1, clock.getDelta()), T = clock.elapsedTime;
   if (simRate) simT = Math.min(DUR, simT + dt * simRate);
-  const t = now(), p = sample(t);
+  const practicing = mode === 'practice';
+  if (practicing) practiceTick(dt);
+  const t = practicing ? pr.pt : now(), p = sample(practicing ? practiceVT(pr.pt) : t);
   if (analyser && !aud.paused) { analyser.getByteFrequencyData(data); let s = 0; for (let i = 2; i < 40; i++) s += data[i]; level += (s / 38 / 255 - level) * .1; } else level *= .95;
 
   renderer.setClearColor(new THREE.Color(...p.bg));
@@ -542,21 +749,23 @@ renderer.setAnimationLoop(() => {
 
   if (!renderer.xr.isPresenting) { camera.rotation.set(-pitch, -yaw, 0, 'YXZ'); }
 
-  $('clock').textContent = fmt(t) + ' / ' + fmt(DUR); $('seek').value = t;
-  if (p.i !== lastPh) { lastPh = p.i; $('phaseName').textContent = p.n; document.querySelectorAll('#phases li').forEach(li => li.classList.toggle('on', +li.dataset.i === p.i)); }
+  $('clock').textContent = fmt(t) + ' / ' + fmt(practicing ? pr.total : DUR); if (!practicing) $('seek').value = t;
+  if (practicing) $('phaseName').textContent = (t < pr.ind ? 'Induction, then ' : '') + STEPS[pr.step].name;
+  else if (p.i !== lastPh) { lastPh = p.i; $('phaseName').textContent = p.n; document.querySelectorAll('#phases li').forEach(li => li.classList.toggle('on', +li.dataset.i === p.i)); }
   // practice tips: the current scene's tip for its first 40 s (or 40 s after turning tips on)
   const sceneStart = K[p.i].t, since = t - Math.max(sceneStart, tipShownAt > t ? -1e9 : (tipShownAt >= sceneStart ? tipShownAt : sceneStart));
-  const ti = tipsOn && TIPS[p.i] && since >= 0 && since < 40 ? p.i : -1;
+  let ti = tipsOn && TIPS[p.i] && since >= 0 && since < 40 ? p.i : -1, tipText = ti >= 0 ? TIPS[ti] : null;
+  if (practicing) { const q = practicePrompt(); ti = q && (tipsOn || q === pr.flash) ? 'p' + q.i + q.h : -1; tipText = q ? [q.h, q.b] : null; }
   if (ti !== lastTip || inXRprev !== renderer.xr.isPresenting) {
     lastTip = ti; inXRprev = renderer.xr.isPresenting;
-    if (ti >= 0) { const [h, b] = TIPS[ti]; $('tip').innerHTML = '<b></b><span></span>'; $('tip').querySelector('b').textContent = h; $('tip').querySelector('span').textContent = b; drawTip(h, b); }
-    $('tip').classList.toggle('on', ti >= 0 && !renderer.xr.isPresenting);
+    if (ti !== -1) { const [h, b] = tipText; $('tip').innerHTML = '<b></b><span></span>'; $('tip').querySelector('b').textContent = h; $('tip').querySelector('span').textContent = b; drawTip(h, b); }
+    $('tip').classList.toggle('on', ti !== -1 && !renderer.xr.isPresenting);
   }
-  const coachT = ti >= 0 && renderer.xr.isPresenting ? .8 : 0;
+  const coachT = ti !== -1 && renderer.xr.isPresenting ? .8 : 0;
   coach.mat.opacity += (coachT - coach.mat.opacity) * Math.min(1, dt * 2); coach.mesh.visible = coach.mat.opacity > .01;
   // captions: on screen as HTML, in the headset as a head-locked panel low in view
   let ci = -1;
-  if (caps.length && capsOn) { for (let i = 0; i < caps.length && caps[i].start <= t; i++) ci = i; if (ci >= 0 && t > caps[ci].end + 3) ci = -1; }
+  if (caps.length && capsOn && !practicing) { for (let i = 0; i < caps.length && caps[i].start <= t; i++) ci = i; if (ci >= 0 && t > caps[ci].end + 3) ci = -1; }
   const inXR = renderer.xr.isPresenting;
   if (ci !== lastCap || inXR !== lastXR) {
     lastCap = ci; lastXR = inXR;
@@ -573,7 +782,7 @@ renderer.setAnimationLoop(() => {
   tip.mat.opacity += (tipT - tip.mat.opacity) * Math.min(1, dt * 4); tip.mesh.visible = tip.mat.opacity > .01;
   if (inXR) {
     follow(cap, 2.2, .55, dt, !wasXR); follow(coach, 2.3, .17, dt, !wasXR); follow(tip, 2.2, .25, dt, !wasXR); follow(note, 2.4, -.05, dt, !wasXR);
-    const ses = renderer.xr.getSession(); if (ses) pollPads(ses);
+    const ses = renderer.xr.getSession(); if (ses) pollPads(ses, dt);
   }
   wasXR = inXR;
   renderer.render(scene, camera);

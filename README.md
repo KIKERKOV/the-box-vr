@@ -20,10 +20,20 @@ If the app says there's no audio yet, do step 3 again in the Browser. You can al
 | **A** or **X** | Captions on / off |
 | **B** or **Y** | Pause / play |
 | Thumbstick click (either hand) | Practice tips on / off |
+| Hold a grip (about 1 s) | Switch between full meditation and practice |
+| Thumbstick up / down (practice) | Previous / next step |
 | Thumbstick left / right | Skip back / forward 30 s |
 | Pinch (hand tracking) | Captions on / off |
 
 On screen: **C** toggles captions, **T** toggles practice tips, **Space** plays / pauses, **F** is full screen.
+
+### Practice (tutorial) mode
+
+Switch between **Full meditation** and **Practice (tutorial)** on screen, or in VR by **holding a grip for about a second**. The choice is remembered.
+
+Practice trains one step of the method at a time on a 4-week path: Induction (week 1); Recognising, Admitting and declaring, Surrendering (week 2); Observing and reminding, Redirecting (week 3); Creating and rehearsing (week 4). A session (10, 20 or 30 min) opens with a short induction, then spends most of its time on the chosen step with slow, widely spaced prompts, then closes with a chime. It uses a soft generated tone instead of the recording, so it needs no audio file. You can add the emotion you're letting go of and the new self you're rehearsing; they appear inside the prompts. Finished sessions are counted per step on the device, and the app suggests the next step and shows your streak.
+
+In practice mode in VR: **thumbstick up / down** changes the step, **thumbstick left / right** skips 30 s, **B / Y** pauses, **A / X** or **thumbstick click** hides or shows the prompts.
 
 ### Practice tips
 
