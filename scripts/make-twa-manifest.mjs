@@ -39,8 +39,8 @@ const twa = {
   enableSiteSettingsShortcut: false,
   isChromeOSOnly: false,
   isMetaQuest: true,
-  // 2D: opens as a window first, so the audio file can be picked, then "Enter VR".
-  horizonOSAppMode: '2D',
+  // immersive: the app launches straight into VR (a 2D-packaged app cannot open VR on Quest).
+  horizonOSAppMode: 'immersive',
   fullScopeUrl: base.href,
   minSdkVersion: 23,
   orientation: 'landscape',

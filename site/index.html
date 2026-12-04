@@ -141,14 +141,14 @@ function idb(mode, fn) {
 function useAudio(blob, name, saved) {
   aud.src = URL.createObjectURL(blob); hasAudio = true; simRate = 0;
   $('fname').innerHTML = (saved ? 'Remembered on this device: ' : 'Loaded: ') + '<b></b>'; $('fname').querySelector('b').textContent = name;
-  $('vr').disabled = !xrOK; $('play').disabled = false;
+  $('play').disabled = false;
 }
 $('mp3').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
   useAudio(f, f.name, false);
   idb('readwrite', st => st.put({blob: f, name: f.name}, 'audio')).catch(() => {});
 });
-idb('readonly', st => st.get('audio')).then(v => { if (v && v.blob && !hasAudio) useAudio(v.blob, v.name, true); }).catch(() => {});
+const audioReady = idb('readonly', st => st.get('audio')).then(v => { if (v && v.blob && !hasAudio) useAudio(v.blob, v.name, true); }).catch(() => {});
 // Captions: a transcript.json of {start, end, text}. Kept on this device like the audio.
 let capsOn = true;
 function useCaps(list) {
@@ -159,7 +159,7 @@ $('tx').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   try { const list = JSON.parse(await f.text()); useCaps(list); idb('readwrite', st => st.put(list, 'captions')).catch(() => {}); } catch { useCaps([]); }
 });
-idb('readonly', st => st.get('captions')).then(v => { if (v && !caps.length) useCaps(v); }).catch(() => {});
+const capsReady = idb('readonly', st => st.get('captions')).then(v => { if (v && !caps.length) useCaps(v); }).catch(() => {});
 function toggleCaptions() {
   if (!caps.length) { toast('No captions loaded'); return; }
   capsOn = !capsOn; $('capBtn').setAttribute('aria-pressed', capsOn); $('capBtn').textContent = capsOn ? 'Captions on' : 'Captions off'; lastCap = -2;
@@ -272,18 +272,31 @@ canvas.addEventListener('pointerup', () => drag = null);
 
 // WebXR
 let xrOK = false;
-if (navigator.xr) navigator.xr.isSessionSupported('immersive-vr').then(ok => { xrOK = ok; if (!ok) $('vr').textContent = 'VR not available here'; else if (hasAudio) $('vr').disabled = false; }).catch(() => {});
-else $('vr').textContent = 'VR not available here';
-$('vr').addEventListener('click', async () => {
+// Installed as the Quest app (an immersive PWA), the page has the Digital Goods API and
+// launches straight into VR; in a normal browser tab it waits for the Enter VR button.
+const inQuestApp = window.getDigitalGoodsService !== undefined;
+const xrSupported = navigator.xr ? navigator.xr.isSessionSupported('immersive-vr').catch(() => false) : Promise.resolve(false);
+xrSupported.then(ok => {
+  xrOK = ok;
+  if (!ok) { $('vr').textContent = 'VR not available here'; $('note').textContent = 'This window cannot open VR. On a Quest, open this page in the Browser app, or launch the installed The Box VR app.'; }
+  else $('vr').disabled = false;   // works without audio too: the visuals then run in real time, silently
+});
+async function enterVR() {
   try {
-    const s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures: ['local-floor']});
-    await renderer.xr.setSession(s); startAudio();
-    setTimeout(() => toast('A / X: captions    B / Y: pause    stick: skip 30 s', 7), 1500);
+    const s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures: ['local-floor', 'hand-tracking']});
+    await renderer.xr.setSession(s);
+    if (hasAudio) { simRate = 0; startAudio(); } else { simT = 0; simRate = 1; }
+    setTimeout(() => {
+      if (hasAudio) toast('A / X: captions    B / Y: pause    stick: skip 30 s', 7);
+      else notice('No audio on this headset yet.\nOpen kikerkov.github.io/the-box-vr in the Browser app, tap Load MP3 (and Load captions), then reopen The Box VR.');
+    }, 1500);
     // hand tracking has no buttons: a pinch toggles captions
     s.addEventListener('select', e => { if (!e.inputSource.gamepad || e.inputSource.hand) toggleCaptions(); });
     s.addEventListener('end', () => { aud.pause(); $('card').classList.remove('min'); resize(); });
   } catch (err) { $('note').textContent = 'Could not start VR: ' + err.message; }
-});
+}
+$('vr').addEventListener('click', enterVR);
+if (inQuestApp) Promise.all([audioReady, capsReady, xrSupported]).then(([, , ok]) => { if (ok) enterVR(); });
 
 // ---------- loop ----------
 // VR caption panel: outlined, see-through text low in view. It floats in the world and
@@ -298,6 +311,16 @@ function textPanel(w, h, cw, ch) {
 }
 const cap = textPanel(2.4, .45, 2048, 384), capCanvas = cap.cv, capCtx = cap.ctx, capTex = cap.tex, capMat = cap.mat, capMesh = cap.mesh;
 const tip = textPanel(1.6, .16, 1600, 160);
+const note = textPanel(2.0, .6, 2000, 600); let noteUntil = 0;
+function notice(msg, secs = 20) {
+  const c = note.ctx, W = note.cv.width, H = note.cv.height;
+  c.clearRect(0, 0, W, H); c.font = '600 64px Figtree, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+  const lines = [];
+  for (const para of msg.split('\n')) { let cur = ''; for (const w of para.split(' ')) { const n = cur ? cur + ' ' + w : w; if (c.measureText(n).width > W * .92 && cur) { lines.push(cur); cur = w; } else cur = n; } lines.push(cur); }
+  const lh = 84, y0 = H / 2 - (lines.length - 1) * lh / 2;
+  lines.forEach((l, i) => outlineText(c, l, W / 2, y0 + i * lh, 10, 3));
+  note.tex.needsUpdate = true; noteUntil = clock.elapsedTime + secs;
+}
 let capTarget = 0, lastXR = false, tipUntil = 0;
 function outlineText(c, l, x, y, halo, line) {
   c.strokeStyle = 'rgba(0,0,0,.3)'; c.lineWidth = halo; c.strokeText(l, x, y);      // faint halo, keeps edges readable on the gold bloom
@@ -398,10 +421,12 @@ renderer.setAnimationLoop(() => {
   }
   capMat.opacity += (capTarget - capMat.opacity) * Math.min(1, dt * 3);
   capMesh.visible = capMat.opacity > .01;
+  const noteT = inXR && T < noteUntil ? .9 : 0;
+  note.mat.opacity += (noteT - note.mat.opacity) * Math.min(1, dt * 3); note.mesh.visible = note.mat.opacity > .01;
   const tipT = inXR && T < tipUntil ? .85 : 0;
   tip.mat.opacity += (tipT - tip.mat.opacity) * Math.min(1, dt * 4); tip.mesh.visible = tip.mat.opacity > .01;
   if (inXR) {
-    follow(cap, 2.2, .55, dt, !wasXR); follow(tip, 2.2, .25, dt, !wasXR);
+    follow(cap, 2.2, .55, dt, !wasXR); follow(tip, 2.2, .25, dt, !wasXR); follow(note, 2.4, -.05, dt, !wasXR);
     const ses = renderer.xr.getSession(); if (ses) pollPads(ses);
   }
   wasXR = inXR;

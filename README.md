@@ -8,7 +8,10 @@ An unofficial WebXR visualizer for the guided meditation *The Box*. It follows t
 
 1. Download the latest `TheBoxVR-x.y.z.apk` from [Releases](../../releases).
 2. Sideload it with Meta Quest Developer Hub, SideQuest, or `adb install -r TheBoxVR-x.y.z.apk` (developer mode must be on).
-3. Open **The Box VR** from *Unknown sources* in your library. It opens as a window: tap **Load MP3**, choose the recording, then **Enter VR**.
+3. **Add your audio once:** in the Quest **Browser** app, open https://kikerkov.github.io/the-box-vr/, tap **Load MP3** (and **Load captions**), and pick the files. They're kept on the headset.
+4. Open **The Box VR** from *Unknown sources* in your library. It launches straight into VR and starts the meditation.
+
+If the app says there's no audio yet, do step 3 again in the Browser. You can also press **Enter VR** right there in the Browser instead of using the app.
 
 ### In VR
 
@@ -33,7 +36,7 @@ You can also skip the APK and open the GitHub Pages URL directly in the Quest br
 
 - `site/` is the whole app: one HTML file with Three.js and WebXR, plus a web app manifest and icons.
 - On every push to `main`, GitHub Actions deploys `site/` to GitHub Pages.
-- It then packages the Pages URL into a Quest APK with Meta's Bubblewrap fork (`@meta-quest/bubblewrap-cli`, 2D app mode) and attaches it to a GitHub Release.
+- It then packages the Pages URL into a Quest APK with Meta's Bubblewrap fork (`@meta-quest/bubblewrap-cli`, immersive app mode, so it launches straight into VR) and attaches it to a GitHub Release.
 
 Every push to `main` publishes a release named `v<VERSION>.<run number>` (for example `v1.0.7`), using the major.minor in the `VERSION` file. Pushing a `v*` tag yourself also works.
 
