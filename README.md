@@ -27,7 +27,7 @@ Shortcuts while the menu is closed:
 | Hold a grip (about 1 s) | Switch between full meditation and practice |
 | Thumbstick up / down (practice) | Previous / next step |
 | Thumbstick left / right | Skip back / forward 30 s |
-| Pinch (hand tracking) | Captions on / off |
+| Pinch (hand tracking) | Open the menu / press a button |
 
 On screen: **C** toggles captions, **T** toggles practice tips, **Space** plays / pauses, **F** is full screen.
 
