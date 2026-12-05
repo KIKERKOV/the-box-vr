@@ -15,9 +15,13 @@ If the app says there's no audio yet, do step 3 again in the Browser. You can al
 
 ### In VR
 
+**Press A or X to open the menu.** Point with either controller and pull the trigger to press a button (with hand tracking: point and pinch, and a pinch opens the menu). From the menu you can switch between the full meditation and practice, play / pause, skip, jump anywhere on the timeline, restart, turn captions and tips on or off, choose the practice step and length, and **Load audio & captions**: that leaves VR and shows the page's file buttons, then **Enter VR** brings you back. The menu opens by itself the first time and whenever there is no audio to play.
+
+Shortcuts while the menu is closed:
+
 | Control | Action |
 |---|---|
-| **A** or **X** | Captions on / off |
+| **A** or **X** | Open / close the menu |
 | **B** or **Y** | Pause / play |
 | Thumbstick click (either hand) | Practice tips on / off |
 | Hold a grip (about 1 s) | Switch between full meditation and practice |

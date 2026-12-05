@@ -592,12 +592,13 @@ async function enterVR(early) {
     showDiag('last', 'in VR');
     if (mode === 'practice') startPractice();
     else if (hasAudio) { simRate = 0; startAudio(); } else { simT = 0; simRate = 1; }
-    setTimeout(() => {
-      if (!hasAudio && mode !== 'practice') notice('No audio on this headset yet.\nOpen kikerkov.github.io/the-box-vr in the Browser app, tap Load MP3 (and Load captions), then reopen The Box VR.');
-    }, 1500);
+    menuLoadHint = false;
+    setTimeout(() => {   // first visit, or nothing to play: show the menu so you can choose
+      if (!store.get('thebox-menu-seen', false) || (!hasAudio && mode !== 'practice')) { openMenu(true); store.set('thebox-menu-seen', true); }
+    }, 1200);
     // hand tracking has no buttons: a pinch toggles captions
-    s.addEventListener('select', e => { if (audioBlocked && hasAudio) { audioBlocked = false; startAudio(); return; } if (!e.inputSource.gamepad || e.inputSource.hand) (mode === 'practice' ? toggleTips : toggleCaptions)(); });
-    s.addEventListener('end', () => { aud.pause(); if (mode === 'practice') { logPractice(); pr.running = false; stopPad(); $('play').textContent = 'Resume'; } $('card').classList.remove('min'); showDiag('last', 'left VR'); resize(); });
+    s.addEventListener('select', e => { if (audioBlocked && hasAudio) { audioBlocked = false; startAudio(); return; } if (menu.open) return; if (!e.inputSource.gamepad || e.inputSource.hand) openMenu(true); });
+    s.addEventListener('end', () => { openMenu(false); aud.pause(); if (mode === 'practice') { logPractice(); pr.running = false; stopPad(); $('play').textContent = 'Resume'; } $('card').classList.remove('min'); showDiag('last', 'left VR'); resize(); });
   } catch (err) {
     $('card').classList.remove('min');
     showDiag('last', 'could not start VR: ' + (err && (err.name + ' ' + err.message)));
@@ -682,7 +683,7 @@ function pollPads(session, dt) {
     const press = (i, fn) => { const on = !!(b[i] && b[i].pressed); if (on && !h[i]) fn(); h[i] = on; };
     if (audioBlocked && hasAudio && b.some(x => x && x.pressed)) { audioBlocked = false; startAudio(); }
     if (actx && actx.state === 'suspended' && b.some(x => x && x.pressed)) actx.resume().catch(() => {});   // practice tone blocked until a press
-    press(4, mode === 'practice' ? toggleTips : toggleCaptions); press(5, togglePlay); press(3, toggleTips);
+    press(4, () => openMenu(!menu.open)); press(5, togglePlay); press(3, toggleTips);
     // hold a grip for 1.2 s to switch between the full meditation and practice
     if (b[1] && b[1].pressed) { h.grip = (h.grip || 0) + dt; if (h.grip > 1.2 && !h.gripDone) { h.gripDone = true; setMode(mode === 'practice' ? 'full' : 'practice', true); } }
     else { h.grip = 0; h.gripDone = false; }
@@ -708,6 +709,141 @@ function drawCaption(text) {
   });
   capTex.needsUpdate = true;
 }
+
+// ---------- In-VR menu ----------
+// A or X opens and closes it. Point with either controller (or a tracked hand) and pull the
+// trigger (or pinch) to press. It sits still in front of you while open.
+const MW = 1200, MH = 1290;
+const menu = (() => {
+  const cv = document.createElement('canvas'); cv.width = MW; cv.height = MH;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshBasicMaterial({map: tex, transparent: true, depthTest: false, depthWrite: false});
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0 * MH / MW), mat);
+  mesh.renderOrder = 1000; mesh.visible = false; scene.add(mesh);
+  return {cv, ctx: cv.getContext('2d'), tex, mat, mesh, open: false, items: [], hover: [null, null], dirty: true};
+})();
+let menuLoadHint = false;
+function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+function drawMenu() {
+  const c = menu.ctx, items = [];
+  const btn = (id, x, y, w, h, label, on) => items.push({id, x, y, w, h, label, on});
+  c.clearRect(0, 0, MW, MH);
+  rr(c, 4, 4, MW - 8, MH - 8, 48); c.fillStyle = 'rgba(8,8,22,.78)'; c.fill(); c.strokeStyle = 'rgba(255,255,255,.18)'; c.lineWidth = 3; c.stroke();
+  c.textBaseline = 'middle'; c.textAlign = 'left';
+  c.fillStyle = '#eceaf6'; c.font = '500 76px "Cormorant Garamond", serif'; c.fillText('The Box', 60, 80);
+  c.fillStyle = 'rgba(236,234,246,.55)'; c.font = '500 32px Figtree, system-ui, sans-serif'; c.textAlign = 'right';
+  c.fillText('A / X closes this menu', MW - 60, 84); c.textAlign = 'left';
+  btn('full', 60, 150, 520, 100, 'Full meditation', mode === 'full'); btn('prac', 620, 150, 520, 100, 'Practice', mode === 'practice');
+  c.font = '500 38px Figtree, system-ui, sans-serif'; c.fillStyle = 'rgba(236,234,246,.85)';
+  if (mode === 'full') {
+    const t = now(), ph = sample(t);
+    c.fillText(fmt(t) + ' / ' + fmt(DUR) + '  ·  ' + ph.n, 60, 300);
+    items.push({id: 'bar', x: 60, y: 330, w: 1080, h: 56, bar: t / DUR});
+    const playing = hasAudio ? !aud.paused : simRate > 0;
+    btn('back', 60, 420, 240, 110, '−30 s'); btn('play', 330, 420, 540, 110, playing ? 'Pause' : 'Play'); btn('fwd', 900, 420, 240, 110, '+30 s');
+    btn('caps', 60, 570, 520, 110, caps.length ? (capsOn ? 'Captions on' : 'Captions off') : 'No captions', capsOn && caps.length);
+    btn('tips', 620, 570, 520, 110, tipsOn ? 'Tips on' : 'Tips off', tipsOn);
+    btn('restart', 60, 720, 1080, 100, 'Restart from the beginning');
+  } else {
+    const st = STEPS[pr.step];
+    c.fillText('Step ' + (pr.step + 1) + ' of 7  ·  Week ' + st.week + '  ·  ' + daysFor(pr.step) + '/' + st.days + ' days', 60, 300);
+    btn('prev', 60, 330, 130, 110, '‹'); btn('next', 1010, 330, 130, 110, '›');
+    c.textAlign = 'center'; c.font = '600 46px Figtree, system-ui, sans-serif'; c.fillStyle = '#f2c46d'; c.fillText(st.name, MW / 2, 385); c.textAlign = 'left';
+    [10, 20, 30].forEach((m, i) => btn('len' + m, 60 + i * 370, 470, 340, 100, m + ' min', pr.len === m));
+    btn('pplay', 60, 600, 520, 110, pr.running ? 'Pause' : pr.done ? 'Start again' : pr.pt > 0 ? 'Resume' : 'Start', pr.running);
+    btn('tips', 620, 600, 520, 110, tipsOn ? 'Prompts on' : 'Prompts off', tipsOn);
+    btn('prestart', 60, 730, 1080, 90, 'Restart this session');
+    c.font = '500 34px Figtree, system-ui, sans-serif'; c.fillStyle = 'rgba(236,234,246,.7)';
+    const sk = streak();
+    c.fillText(fmt(pr.pt) + ' / ' + fmt(pr.total) + '   ·   suggested: ' + STEPS[suggested()].name + (sk ? '   ·   ' + sk + '-day streak' : ''), 60, 860);
+  }
+  c.font = '500 34px Figtree, system-ui, sans-serif'; c.fillStyle = 'rgba(236,234,246,.7)';
+  const audioName = hasAudio ? ($('fname').querySelector('b') || {}).textContent || 'loaded' : '';
+  c.fillText(hasAudio ? 'Audio: ' + audioName.slice(0, 48) : 'No audio loaded yet (practice works without it)', 60, 920);
+  if (menuLoadHint) { c.fillStyle = '#f2c46d'; c.fillText('Load your files on the page, then press Enter VR.', 60, 965); }
+  btn('load', 60, 1000, 520, 110, 'Load audio & captions'); btn('exit', 620, 1000, 520, 110, 'Exit VR');
+  btn('close', 60, 1150, 1080, 100, 'Close menu');
+  // draw buttons
+  for (const it of items) {
+    const hov = menu.hover.includes(it.id);
+    if (it.id === 'bar') {
+      rr(c, it.x, it.y, it.w, it.h, 28); c.fillStyle = hov ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.08)'; c.fill();
+      rr(c, it.x, it.y, Math.max(56, it.w * Math.min(1, it.bar)), it.h, 28); c.fillStyle = 'rgba(242,196,109,.55)'; c.fill(); continue;
+    }
+    rr(c, it.x, it.y, it.w, it.h, 30);
+    c.fillStyle = it.on ? (hov ? 'rgba(242,196,109,.38)' : 'rgba(242,196,109,.22)') : (hov ? 'rgba(255,255,255,.18)' : 'rgba(255,255,255,.06)'); c.fill();
+    c.strokeStyle = it.on ? 'rgba(242,196,109,.9)' : hov ? 'rgba(255,255,255,.8)' : 'rgba(255,255,255,.35)'; c.lineWidth = hov ? 5 : 3; c.stroke();
+    c.fillStyle = '#eceaf6'; c.textAlign = 'center'; c.font = '600 ' + (it.label.length > 1 ? 42 : 64) + 'px Figtree, system-ui, sans-serif';
+    c.fillText(it.label, it.x + it.w / 2, it.y + it.h / 2 + 2); c.textAlign = 'left';
+  }
+  menu.items = items; menu.tex.needsUpdate = true; menu.dirty = false;
+}
+function openMenu(open) {
+  menu.open = open; menu.mesh.visible = open; menu.dirty = true; pulse = 1;
+  if (open) {   // place it once, in front of you, slightly below eye level
+    camera.getWorldPosition(headP); camera.getWorldDirection(fwd); fwd.y = 0; if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1); fwd.normalize();
+    menu.mesh.position.copy(headP).addScaledVector(fwd, 1.3); menu.mesh.position.y = headP.y - .12; menu.mesh.lookAt(headP.x, headP.y - .12, headP.z);
+    noteUntil = 0;
+  }
+  rays.forEach(r => r.line.visible = open);
+}
+function menuPress(id, u) {
+  pulse = 1;
+  switch (id) {
+    case 'full': setMode('full', true); break;
+    case 'prac': setMode('practice', true); break;
+    case 'bar': seek(Math.max(0, Math.min(DUR - 1, u * DUR))); if (hasAudio && aud.paused) startAudio(); break;
+    case 'back': seek(Math.max(0, now() - 30)); break;
+    case 'fwd': seek(Math.min(DUR - 1, now() + 30)); break;
+    case 'play': if (hasAudio) togglePlay(); else simRate = simRate ? 0 : 1; break;
+    case 'caps': toggleCaptions(); break;
+    case 'tips': toggleTips(); break;
+    case 'restart': seek(0); if (hasAudio) startAudio(); else { simT = 0; simRate = 1; } break;
+    case 'prev': setStep(pr.step - 1, true); break;
+    case 'next': setStep(pr.step + 1, true); break;
+    case 'len10': case 'len20': case 'len30': pr.len = +id.slice(3); store.set('thebox-len', pr.len); $('pLen').value = pr.len; buildSession(); if (pr.running) startPractice(); break;
+    case 'pplay': if (!pr.running && !pr.done && pr.pt === 0) startPractice(); else pausePractice(pr.running); break;
+    case 'prestart': startPractice(); break;
+    case 'load': {   // a page in VR cannot open a file picker: leave VR and show the file buttons
+      menuLoadHint = true; const ses = renderer.xr.getSession();
+      if (ses) ses.end().catch(() => {});
+      setMode('full'); $('card').classList.remove('min'); document.body.classList.remove('idle');
+      $('note').innerHTML = '<b style="color:var(--gold)">Load your MP3 and captions with the buttons above, then press Enter VR.</b> If this page doesn\'t appear in the app, load them once at kikerkov.github.io/the-box-vr in the Quest Browser; the app shares them.';
+      $('card').scrollTop = 0; break;
+    }
+    case 'exit': { const ses = renderer.xr.getSession(); if (ses) ses.end().catch(() => {}); break; }
+    case 'close': openMenu(false); break;
+  }
+  menu.dirty = true;
+}
+// controller rays (shown only while the menu is open)
+const rayGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
+const rays = [0, 1].map(i => {
+  const ctl = renderer.xr.getController(i);
+  const line = new THREE.Line(rayGeo, new THREE.LineBasicMaterial({color: 0xf2c46d, transparent: true, opacity: .7, depthTest: false}));
+  line.renderOrder = 1001; line.visible = false; line.scale.z = 3; ctl.add(line); scene.add(ctl);
+  const r = {ctl, line, hit: null};
+  ctl.addEventListener('select', () => { if (menu.open && r.hit) menuPress(r.hit.id, r.hit.u); });
+  return r;
+});
+const rc = new THREE.Raycaster(), rotM = new THREE.Matrix4();
+function updateRays() {
+  menu.mesh.updateMatrixWorld();
+  rays.forEach((r, i) => {
+    r.hit = null; let hov = null;
+    rotM.identity().extractRotation(r.ctl.matrixWorld);
+    rc.ray.origin.setFromMatrixPosition(r.ctl.matrixWorld); rc.ray.direction.set(0, 0, -1).applyMatrix4(rotM);
+    const hit = rc.intersectObject(menu.mesh, false)[0];
+    if (hit && hit.uv) {
+      const x = hit.uv.x * MW, y = (1 - hit.uv.y) * MH;
+      const it = menu.items.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+      if (it) { r.hit = {id: it.id, u: (x - it.x) / it.w}; hov = it.id; }
+      r.line.scale.z = hit.distance;
+    } else r.line.scale.z = 3;
+    if (menu.hover[i] !== hov) { menu.hover[i] = hov; menu.dirty = true; }
+  });
+}
+let menuRedrawAt = 0;
 let level = 0, lastCap = -1, lastPh = -1, wasXR = false, inXRprev = false;
 const B = new THREE.Vector3(), tmp = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
@@ -783,6 +919,7 @@ renderer.setAnimationLoop(() => {
   if (inXR) {
     follow(cap, 2.2, .55, dt, !wasXR); follow(coach, 2.3, .17, dt, !wasXR); follow(tip, 2.2, .25, dt, !wasXR); follow(note, 2.4, -.05, dt, !wasXR);
     const ses = renderer.xr.getSession(); if (ses) pollPads(ses, dt);
+    if (menu.open) { coach.mesh.visible = false; capMesh.visible = false; updateRays(); if (menu.dirty || T > menuRedrawAt) { drawMenu(); menuRedrawAt = T + .5; } }
   }
   wasXR = inXR;
   renderer.render(scene, camera);
