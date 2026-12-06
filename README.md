@@ -33,7 +33,8 @@ On screen: **C** toggles captions, **T** toggles practice tips, **Space** plays 
 
 ### The ocean, the lights and scene elements
 
-- From about 15:50 a dark, barely visible ocean rises around you in place of the old rings. Its waves follow the narration and the audio. Move a hand quickly to stir it, or point at the water and pull the trigger to send a ripple (on screen: click the water). It fades out when the two lights appear at 19:50.
+- From about 15:50 the space turns fully black and you sit in the middle of a dark sea at night. Your heart, at your chest, sends a slow pulse outward every 4.2 s; only a faint glow traces the pulse fronts and the very tops of the waves. At first the sea's swell rolls in from the horizon on its own; by 18:20 it has fallen into step, and the whole sea moves with your pulses. Move a hand quickly to stir it, or point at the water and pull the trigger to send a ripple (on screen: click the water). It fades as the two lights appear.
+- In the opening minutes the stars breathe with you: closer on the in-breath, further on the out-breath. Choose what they follow under **Scene elements** (VR menu or on screen): **Guided** (5 s in, 7 s out, to follow), **Belly** (rest a controller on your belly; it rises and falls with your real breathing), **Microphone** (experimental: hears breath sounds, ignores moments when the narrator speaks, and assumes in and out alternate) or **Off**.
 - From 20:50 the near light moves to your chest, and the future light travels all the way in and ends at your heart.
 - **Scene elements** (VR menu, or under the controls on screen) switches parts of the space on or off: the box, the old box, stars, ocean waves, heart light, future light, threads and the gold glow. **Only the two lights** keeps just the lights, threads and stars. Remembered on the device.
 

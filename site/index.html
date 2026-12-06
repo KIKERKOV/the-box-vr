@@ -109,7 +109,8 @@ body.practice #fname,body.practice #fullFiles,body.practice #preview,body.practi
   <input type="range" id="seek" min="0" max="2054" step="1" value="0" aria-label="Position" style="width:100%;accent-color:var(--gold)">
   <div class="file"><span id="clock">00:00</span> · <span id="phaseName">Arrive</span></div>
   <ol id="phases"></ol>
-  <details id="elDetails"><summary>Scene elements</summary><div id="elems"></div></details>
+  <details id="elDetails"><summary>Scene elements and breathing</summary><div id="elems"></div>
+    <label class="fld" style="margin-top:8px">Stars breathe with<select id="breathSel"><option value="guided">Guided pace (5 s in, 7 s out)</option><option value="belly">A controller resting on your belly</option><option value="mic">Microphone (experimental)</option><option value="off">Off</option></select></label></details>
   <div id="note">Drag to look around on screen. In a headset, press Enter VR. The audio is not included: load your own copy of the recording. It is remembered on this device after the first time.</div>
 </section>
 
@@ -136,26 +137,28 @@ const DUR = 2054;
 // Scene keyframes, timed to the narration. All values blend smoothly between keys.
 // spread: how far the starfield reaches · stars: its brightness · box: the walls around you (opacity)
 // boxS: wall scale · glow: warm orb at the heart · wave: frequency rings · fut: future-light brightness
+// black: how fully black the scene is · sync: how far the sea's swell has fallen into step with your heart's pulses
 // dist: its distance (0 = at your heart) · chest: how far the near light has moved to your chest · past: the old box below · thread: connection lines · bloom: golden merge · nbox: the new box
 const K = [
- {t:0,   n:'Arrive',                   spread:.12,stars:.10,box:.9,boxS:1, glow:.25,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[5,5,12], col:[255,214,170]},
- {t:110, n:'Breath and body',          spread:.15,stars:.18,box:.9,boxS:1, glow:.55,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[7,6,14], col:[255,214,170]},
- {t:125, n:'Endless space',            spread:.6, stars:.45,box:.55,boxS:1.6,glow:.4,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[4,4,12], col:[210,220,255]},
- {t:250, n:'How far can awareness go', spread:3,  stars:.65,box:0, boxS:9, glow:.3, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[2,2,9],  col:[200,214,255]},
- {t:480, n:'Infinite depth',           spread:6,  stars:.5, box:0, boxS:9, glow:.2, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[1,1,6],  col:[190,200,255]},
- {t:640, n:'More of it, less of you',  spread:8,  stars:.28,box:0, boxS:9, glow:.1, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[0,0,3],  col:[180,190,240]},
- {t:780, n:'No body, no one, no thing',spread:9,  stars:.06,box:0, boxS:9, glow:.03,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[0,0,0],  col:[170,180,230]},
- {t:950, n:'Pure awareness',           spread:9,  stars:.08,box:0, boxS:9, glow:.05,wave:.1,fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[0,0,2],  col:[170,180,230]},
- {t:980, n:'Frequency of oneness',     spread:7,  stars:.35,box:0, boxS:9, glow:.3, wave:1, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[4,2,14], col:[150,220,230]},
- {t:1190,n:'Beyond space and time',    spread:7,  stars:.4, box:0, boxS:9, glow:.3, wave:0,fut:.4,dist:70,past:.8,thread:0, bloom:0, nbox:0,chest:0,bg:[5,3,16], col:[180,170,255]},
- {t:1250,n:'The future, resolved',     spread:7,  stars:.42,box:0, boxS:9, glow:.35,wave:0,fut:1, dist:45,past:.8,thread:0, bloom:0, nbox:0,chest:1,bg:[6,4,16], col:[220,200,255]},
- {t:1350,n:'Leave the box of your past',spread:7, stars:.42,box:0, boxS:9, glow:.4, wave:0,fut:1, dist:40,past:0, thread:.2,bloom:0, nbox:0,chest:1,bg:[7,5,16], col:[230,210,250]},
- {t:1440,n:'No separation',            spread:6,  stars:.45,box:0, boxS:9, glow:.5, wave:0,fut:1, dist:28,past:0, thread:1, bloom:0, nbox:0,chest:1,bg:[8,6,16], col:[245,220,230]},
- {t:1560,n:'Drawing it to you',        spread:5,  stars:.5, box:0, boxS:9, glow:.6, wave:0,fut:1, dist:12,past:0, thread:1, bloom:.1,nbox:0,chest:1,bg:[10,7,14],col:[255,225,200]},
- {t:1700,n:'One mind',                 spread:4,  stars:.55,box:0, boxS:9, glow:.8, wave:0,fut:1, dist:4, past:0, thread:.6,bloom:.4,nbox:0,chest:1,bg:[14,9,12],col:[255,215,160]},
- {t:1810,n:'Remember this feeling',    spread:3.5,stars:.6, box:0, boxS:9, glow:1,  wave:0,fut:1, dist:0,past:0,thread:.2,bloom:1, nbox:0,chest:1,bg:[22,14,10],col:[255,205,130]},
- {t:2000,n:'Return to a new body',     spread:.8, stars:.3, box:0, boxS:9, glow:.6, wave:0, fut:.6,dist:0,past:0,thread:0, bloom:.5,nbox:.9,chest:1,bg:[16,12,14],col:[255,220,170]},
- {t:2054,n:'Open your eyes',           spread:.4, stars:.25,box:0, boxS:9, glow:.4, wave:0, fut:.3,dist:0,past:0,thread:0, bloom:.3,nbox:1,chest:1,bg:[20,16,18],col:[255,225,185]},
+ {t:0,   n:'Arrive',                   spread:.12,stars:.10,box:.9,boxS:1, glow:.25,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,black:0,sync:0,bg:[5,5,12], col:[255,214,170]},
+ {t:110, n:'Breath and body',          spread:.15,stars:.18,box:.9,boxS:1, glow:.55,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,black:0,sync:0,bg:[7,6,14], col:[255,214,170]},
+ {t:125, n:'Endless space',            spread:.6, stars:.45,box:.55,boxS:1.6,glow:.4,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,black:0,sync:0,bg:[4,4,12], col:[210,220,255]},
+ {t:250, n:'How far can awareness go', spread:3,  stars:.65,box:0, boxS:9, glow:.3, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,black:0,sync:0,bg:[2,2,9],  col:[200,214,255]},
+ {t:480, n:'Infinite depth',           spread:6,  stars:.5, box:0, boxS:9, glow:.2, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,black:0,sync:0,bg:[1,1,6],  col:[190,200,255]},
+ {t:640, n:'More of it, less of you',  spread:8,  stars:.28,box:0, boxS:9, glow:.1, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,black:0,sync:0,bg:[0,0,3],  col:[180,190,240]},
+ {t:780, n:'No body, no one, no thing',spread:9,  stars:.06,box:0, boxS:9, glow:.03,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,black:0,sync:0,bg:[0,0,0],  col:[170,180,230]},
+ {t:950, n:'Pure awareness',           spread:9,  stars:.08,box:0, boxS:9, glow:.05,wave:.1,fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,black:.6,sync:0,bg:[0,0,2],  col:[170,180,230]},
+ {t:980, n:'Frequency of oneness',     spread:7,  stars:.35,box:0, boxS:9, glow:.3, wave:1, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:1,black:1,sync:0,bg:[4,2,14], col:[150,220,230]},
+ {t:1100,n:'Synced with the sea',      spread:7,  stars:.35,box:0, boxS:9, glow:.3, wave:1, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:1,black:1,sync:1,bg:[4,2,14], col:[150,220,230]},
+ {t:1190,n:'Beyond space and time',    spread:7,  stars:.4, box:0, boxS:9, glow:.3, wave:0,fut:.4,dist:70,past:.8,thread:0, bloom:0, nbox:0,chest:1,black:1,sync:1,bg:[5,3,16], col:[180,170,255]},
+ {t:1250,n:'The future, resolved',     spread:7,  stars:.42,box:0, boxS:9, glow:.35,wave:0,fut:1, dist:45,past:.8,thread:0, bloom:0, nbox:0,chest:1,black:0,sync:0,bg:[6,4,16], col:[220,200,255]},
+ {t:1350,n:'Leave the box of your past',spread:7, stars:.42,box:0, boxS:9, glow:.4, wave:0,fut:1, dist:40,past:0, thread:.2,bloom:0, nbox:0,chest:1,black:0,sync:0,bg:[7,5,16], col:[230,210,250]},
+ {t:1440,n:'No separation',            spread:6,  stars:.45,box:0, boxS:9, glow:.5, wave:0,fut:1, dist:28,past:0, thread:1, bloom:0, nbox:0,chest:1,black:0,sync:0,bg:[8,6,16], col:[245,220,230]},
+ {t:1560,n:'Drawing it to you',        spread:5,  stars:.5, box:0, boxS:9, glow:.6, wave:0,fut:1, dist:12,past:0, thread:1, bloom:.1,nbox:0,chest:1,black:0,sync:0,bg:[10,7,14],col:[255,225,200]},
+ {t:1700,n:'One mind',                 spread:4,  stars:.55,box:0, boxS:9, glow:.8, wave:0,fut:1, dist:4, past:0, thread:.6,bloom:.4,nbox:0,chest:1,black:0,sync:0,bg:[14,9,12],col:[255,215,160]},
+ {t:1810,n:'Remember this feeling',    spread:3.5,stars:.6, box:0, boxS:9, glow:1,  wave:0,fut:1, dist:0,past:0,thread:.2,bloom:1, nbox:0,chest:1,black:0,sync:0,bg:[22,14,10],col:[255,205,130]},
+ {t:2000,n:'Return to a new body',     spread:.8, stars:.3, box:0, boxS:9, glow:.6, wave:0, fut:.6,dist:0,past:0,thread:0, bloom:.5,nbox:.9,chest:1,black:0,sync:0,bg:[16,12,14],col:[255,220,170]},
+ {t:2054,n:'Open your eyes',           spread:.4, stars:.25,box:0, boxS:9, glow:.4, wave:0, fut:.3,dist:0,past:0,thread:0, bloom:.3,nbox:1,chest:1,black:0,sync:0,bg:[20,16,18],col:[255,225,185]},
 ];
 // Practice tips, one per scene: the skill the narration is training at that moment, and how
 // to practise it. Written for this app; shown for the first 40 s of each scene when tips are on.
@@ -169,6 +172,7 @@ const TIPS = [
  ['No body, no one, no thing', 'If you\'re thinking about your body, people, places or time, you\'ve slipped back into the box. Let it go.'],
  ['Rest as the observer', 'Don\'t judge or analyse what\'s happening. Analysing switches the old mind back on. Just be aware.'],
  ['Elevated emotion', 'Find a feeling of wholeness, gratitude or love and let it grow in your chest. Feel it, don\'t think it.'],
+ ['In step with the sea', 'Let each pulse leave your chest without effort. You are not making the waves; you are the rhythm they follow.'],
  ['Clear intention', 'Pick one thing you want resolved. See it clearly, as already done, not as a wish.'],
  ['Feel it first', 'Let your body feel now what it will feel when this is resolved. The feeling tells the body it\'s real.'],
  ['Surrender', 'Recognise the old feeling, admit it, and hand it over. Let go of how it will happen; keep the feeling.'],
@@ -490,6 +494,54 @@ function setEl(k, on) {
 }
 document.getElementById('elems').innerHTML = EL.map(([k, n]) => '<label class="chk"><input type="checkbox" id="el-' + k + '"' + (showEl[k] ? ' checked' : '') + '> ' + n + '</label>').join('');
 EL.forEach(([k]) => document.getElementById('el-' + k).addEventListener('change', e => setEl(k, e.target.checked)));
+setTimeout(() => { const s = document.getElementById('breathSel'); s.value = breathSrc; s.addEventListener('change', e => setBreath(e.target.value)); if (breathSrc === 'mic') setBreath('mic'); });
+// ---------- Breathing ----------
+// At the start the stars breathe with you: closer on the in-breath, further on the out-breath.
+// Sources: 'guided' (a calm 5 s in / 7 s out pace to follow), 'belly' (a controller resting on
+// your belly rises and falls with your real breathing), 'mic' (experimental: hears breath sounds,
+// ignores moments when the narrator speaks, and assumes in and out alternate), or 'off'.
+let breathSrc = 'guided'; try { breathSrc = localStorage.getItem('thebox-breath') || 'guided'; } catch {}
+let breath = .5, breathFx = 0, bTarget = .5;
+const bb = {base: null, amp: .004, sm: null, micOn: false, micAn: null, micBuf: null, floor: .002, seg: 0, inhale: true};
+async function setBreath(src) {
+  breathSrc = src; try { localStorage.setItem('thebox-breath', src); } catch {}
+  const sel = document.getElementById('breathSel'); if (sel) sel.value = src;
+  bb.base = null; bb.sm = null;
+  if (src === 'mic' && !bb.micOn) {
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: false, autoGainControl: false}});
+      ensureAudioGraph(); const srcN = actx.createMediaStreamSource(st), an = actx.createAnalyser(); an.fftSize = 1024; srcN.connect(an);
+      bb.micAn = an; bb.micBuf = new Float32Array(an.fftSize); bb.micOn = true; if (typeof menu !== 'undefined') menu.dirty = true;
+    } catch (e) { breathSrc = 'guided'; showDiag('last', 'microphone not available: ' + e.message); if (sel) sel.value = 'guided'; }
+  }
+}
+function updateBreath(dt) {
+  const t = mode === 'practice' ? pr.pt : now();
+  // the effect is strongest in the opening minutes, then hands over to the rest of the journey
+  const want = breathSrc === 'off' ? 0 : t < 250 ? 1 : t < 480 ? 1 - (t - 250) / 230 : 0;
+  breathFx += (want - breathFx) * Math.min(1, dt);
+  if (breathSrc === 'guided') {
+    const c = (clock.elapsedTime % 12) / 12, inh = 5 / 12;   // 5 s in, 7 s out
+    bTarget = c < inh ? .5 - .5 * Math.cos(Math.PI * c / inh) : .5 + .5 * Math.cos(Math.PI * (c - inh) / (1 - inh));
+  } else if (breathSrc === 'belly') {
+    const r = rays[1].ctl.matrixWorld.elements[13] !== 0 ? rays[1] : rays[0];   // prefer the right controller
+    const y = r.ctl.matrixWorld.elements[13], z = r.ctl.matrixWorld.elements[14];
+    const x0 = r.ctl.matrixWorld.elements[12];
+    const sig = y + (x0 * fwd.x + z * fwd.z) * .5;   // a belly rising on the in-breath moves the controller up and forward (whichever way you face)
+    if (bb.sm === null) { bb.sm = sig; bb.base = sig; }
+    bb.sm += (sig - bb.sm) * Math.min(1, dt / .25); bb.base += (bb.sm - bb.base) * Math.min(1, dt / 12);
+    const x = bb.sm - bb.base; bb.amp += (Math.max(.002, Math.abs(x)) - bb.amp) * Math.min(1, dt / 8);
+    bTarget = Math.min(1, Math.max(0, .5 + x / (3 * bb.amp)));
+  } else if (breathSrc === 'mic' && bb.micOn) {
+    bb.micAn.getFloatTimeDomainData(bb.micBuf); let e = 0; for (const v of bb.micBuf) e += v * v; e = Math.sqrt(e / bb.micBuf.length);
+    const narrating = hasAudio && !aud.paused && level > .06;
+    if (!narrating) bb.floor += (Math.min(e, bb.floor * 1.5) - bb.floor) * Math.min(1, dt / 4);
+    const loud = !narrating && e > bb.floor * 2.4;
+    if (loud) { bb.seg += dt; bTarget += ((bb.inhale ? 1 : 0) - bTarget) * Math.min(1, dt / 1.2); }
+    else { if (bb.seg > .6) bb.inhale = !bb.inhale; bb.seg = 0; }   // each breath sound switches in / out
+  }
+  breath += (bTarget - breath) * Math.min(1, dt * 3);
+}
 // ---------- 3D ----------
 const clock = new THREE.Clock();
 const canvas = $('c');
@@ -542,41 +594,48 @@ const bloom = sprite(0xf2c46d, 30);
 // Waves rise with the narration's 'frequency' moments and with the audio, and you can make
 // ripples: move a hand quickly, point at the water and pull the trigger, or click it on screen.
 const OCEAN_Y = .45, MAXR = 6;
+const PULSE = 4.2, PSPEED = 2.4;   // a heart pulse every 4.2 s, travelling 2.4 m/s across the water
 const oceanMat = new THREE.ShaderMaterial({
-  uniforms: {uTime: {value: 0}, uAmp: {value: 0}, uVis: {value: 0}, uBg: {value: new THREE.Color()}, uRip: {value: Array.from({length: MAXR}, () => new THREE.Vector4(0, 0, -99, 0))}},
+  uniforms: {uTime: {value: 0}, uAmp: {value: 0}, uVis: {value: 0}, uSync: {value: 0}, uC: {value: new THREE.Vector2()},
+             uRip: {value: Array.from({length: MAXR}, () => new THREE.Vector4(0, 0, -99, 0))}},
   vertexShader: `
-    uniform float uTime, uAmp; uniform vec4 uRip[${MAXR}];
-    varying vec3 vN; varying vec3 vW; varying float vH;
-    float h(vec2 p) {
-      float y = 0.0;
-      y += sin(dot(p, vec2(0.9, 0.4)) * 0.55 + uTime * 0.9) * 0.22;
-      y += sin(dot(p, vec2(-0.3, 1.0)) * 0.85 + uTime * 1.25) * 0.12;
-      y += sin(dot(p, vec2(0.7, -0.7)) * 1.6 + uTime * 1.9) * 0.05;
-      y += sin(dot(p, vec2(-1.0, -0.2)) * 2.7 + uTime * 2.6) * 0.02;
-      y *= uAmp;
+    uniform float uTime, uAmp, uSync; uniform vec2 uC; uniform vec4 uRip[${MAXR}];
+    varying vec3 vW; varying float vH, vRip;
+    const float P = ${PULSE.toFixed(2)}, V = ${PSPEED.toFixed(2)}, TAU = 6.2831853;
+    float swell(vec2 p) {   // the sea's own swell, rolling in from the horizon
+      return sin(dot(p, vec2(0.9, 0.4)) * 0.55 + uTime * 0.9) * 0.22 + sin(dot(p, vec2(-0.3, 1.0)) * 0.85 + uTime * 1.25) * 0.12
+           + sin(dot(p, vec2(0.7, -0.7)) * 1.6 + uTime * 1.9) * 0.05;
+    }
+    float heart(vec2 p) {   // the same energy, now moving outward in step with your pulses
+      float r = distance(p, uC);
+      return sin((r / V - uTime) * TAU / P) * 0.26 * smoothstep(0.0, 2.0, r);
+    }
+    float h(vec2 p, out float rip) {
+      float y = mix(swell(p), heart(p), uSync) * uAmp; rip = 0.0;
       for (int i = 0; i < ${MAXR}; i++) {
         float age = uTime - uRip[i].z; if (age < 0.0 || age > 9.0) continue;
-        float d = distance(p, uRip[i].xy), front = age * 2.2;
-        y += sin((d - front) * 3.2) * exp(-pow((d - front) / 1.1, 2.0)) * exp(-age * 0.45) * uRip[i].w * 0.35;
+        float d = distance(p, uRip[i].xy), front = age * 2.2, env = exp(-pow((d - front) / 1.1, 2.0)) * exp(-age * 0.45) * uRip[i].w;
+        y += sin((d - front) * 3.2) * env * 0.35; rip += env;
       }
       return y;
     }
     void main() {
       vec4 w = modelMatrix * vec4(position, 1.0);
-      float e = 0.15, y = h(w.xz);
-      vN = normalize(vec3(h(w.xz - vec2(e, 0.0)) - h(w.xz + vec2(e, 0.0)), 2.0 * e, h(w.xz - vec2(0.0, e)) - h(w.xz + vec2(0.0, e))));
-      w.y += y; vW = w.xyz; vH = y;
+      float r; w.y += h(w.xz, r); vW = w.xyz; vH = w.y - modelMatrix[3].y; vRip = r;
       gl_Position = projectionMatrix * viewMatrix * w;
     }`,
   fragmentShader: `
-    uniform float uVis; uniform vec3 uBg; varying vec3 vN; varying vec3 vW; varying float vH;
+    uniform float uTime, uVis, uAmp; uniform vec2 uC; varying vec3 vW; varying float vH, vRip;
+    const float P = ${PULSE.toFixed(2)}, V = ${PSPEED.toFixed(2)};
     void main() {
-      vec3 V = normalize(cameraPosition - vW);
-      float spec = pow(max(dot(reflect(-normalize(vec3(0.2, 0.6, -1.0)), vN), V), 0.0), 24.0);
-      float fres = pow(1.0 - max(dot(vN, V), 0.0), 3.0);
-      vec3 sea = uBg * 0.25 + vec3(0.05, 0.055, 0.075) * (spec * 0.9 + fres * 0.35 + max(vH, 0.0) * 0.15);   // near black, faint crests
-      float r = length(vW.xz), fade = smoothstep(38.0, 12.0, r);
-      gl_FragColor = vec4(mix(uBg, sea, fade * uVis), 1.0);
+      float r = distance(vW.xz, uC);
+      // the pulse fronts: thin rings leaving your chest every P seconds
+      float f = fract(uTime / P - r / (V * P)), d = min(f, 1.0 - f) * V * P;
+      float ring = exp(-pow(d / 0.28, 2.0)) * exp(-r * 0.05) * smoothstep(0.3, 1.2, r);
+      float crest = pow(clamp(vH / (0.3 * max(uAmp, 0.3)), 0.0, 1.0), 6.0);   // only the very tops of the waves
+      float fade = smoothstep(40.0, 10.0, length(vW.xz - uC));
+      float g = (ring * 0.32 + crest * 0.05 + vRip * 0.2) * fade * uVis;
+      gl_FragColor = vec4(vec3(0.62, 0.74, 1.0) * g, 1.0);   // black sea, faint cool glow
     }`
 });
 const ocean = new THREE.Mesh(new THREE.PlaneGeometry(80, 80, 200, 200).rotateX(-Math.PI / 2), oceanMat);
@@ -842,6 +901,9 @@ function drawElements(c, items, btn) {
   c.font = '500 34px Figtree, system-ui, sans-serif'; c.fillStyle = 'rgba(236,234,246,.6)'; c.fillText('Switch parts of the space on or off. Remembered on this headset.', 60, 150);
   EL.forEach(([k, n], i) => btn('el:' + k, 60 + (i % 2) * 560, 200 + Math.floor(i / 2) * 140, 520, 115, n + (showEl[k] ? '  ·  on' : '  ·  off'), showEl[k]));
   btn('elAll', 60, 790, 520, 100, 'All on'); btn('elCalm', 620, 790, 520, 100, 'Only the two lights');
+  c.font = '500 34px Figtree, system-ui, sans-serif'; c.fillStyle = 'rgba(236,234,246,.7)';
+  c.fillText('Stars breathe with' + (breathSrc === 'belly' ? ': rest a controller on your belly' : breathSrc === 'mic' ? (bb.micOn ? ': microphone listening' : ': allow the microphone') : ''), 60, 935);
+  [['guided', 'Guided'], ['belly', 'Belly'], ['mic', 'Microphone'], ['off', 'Off']].forEach(([k, n], i) => btn('br:' + k, 60 + i * 272, 975, 252, 100, n, breathSrc === k));
   btn('elBack', 60, 1150, 1080, 100, '‹  Back');
   menuButtons(c, items);
 }
@@ -901,6 +963,7 @@ function menuPress(id, u) {
     case 'elAll': EL.forEach(([k]) => setEl(k, true)); break;
     case 'elCalm': EL.forEach(([k]) => setEl(k, k === 'heart' || k === 'future' || k === 'threads' || k === 'stars')); break;
     default: if (id.startsWith('el:')) { const k = id.slice(3); setEl(k, !showEl[k]); }
+      else if (id.startsWith('br:')) setBreath(id.slice(3));
   }
   menu.dirty = true;
 }
@@ -938,7 +1001,7 @@ function updateRays() {
   });
 }
 let menuRedrawAt = 0;
-let level = 0, lastCap = -1, lastPh = -1, wasXR = false, inXRprev = false, oceanVis = 0;
+let level = 0, lastCap = -1, lastPh = -1, wasXR = false, inXRprev = false, oceanVis = 0, lastBeat = 0;
 const chestP = new THREE.Vector3(), heartFar = new THREE.Vector3(), lastHand = [new THREE.Vector3(), new THREE.Vector3()], handP = new THREE.Vector3();
 const B = new THREE.Vector3(), tmp = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
@@ -949,11 +1012,14 @@ renderer.setAnimationLoop(() => {
   const t = practicing ? pr.pt : now(), p = sample(practicing ? practiceVT(pr.pt) : t);
   if (analyser && !aud.paused) { analyser.getByteFrequencyData(data); let s = 0; for (let i = 2; i < 40; i++) s += data[i]; level += (s / 38 / 255 - level) * .1; } else level *= .95;
 
-  renderer.setClearColor(new THREE.Color(...p.bg));
+  const k0 = 1 - p.black; renderer.setClearColor(new THREE.Color(p.bg[0] * k0, p.bg[1] * k0, p.bg[2] * k0));
   const col = new THREE.Color(...p.col);
+  camera.getWorldPosition(headP); camera.getWorldDirection(fwd); fwd.y = 0; if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1); fwd.normalize();
+  chestP.copy(headP).addScaledVector(fwd, .18); chestP.y -= .38;
   stars.visible = showEl.stars;
-  stars.scale.setScalar(p.spread); stars.rotation.y += dt * .004; stars.rotation.x = Math.sin(T * .03) * .05;
-  starMat.opacity = p.stars * (.85 + level * .6); starMat.color.copy(col); starMat.size = .015 + .012 * p.spread;
+  updateBreath(dt);
+  stars.scale.setScalar(p.spread * (1 - breathFx * (breath - .5) * .7));   // inhale: stars draw closer; exhale: they drift away stars.rotation.y += dt * .004; stars.rotation.x = Math.sin(T * .03) * .05;
+  starMat.opacity = p.stars * (.85 + level * .6) * (1 - p.black * .92); starMat.color.copy(col); starMat.size = .015 + .012 * p.spread;
 
   box.scale.setScalar(p.boxS); box.userData.l.material.opacity = p.box; box.userData.f.material.opacity = p.box * .02; box.visible = p.box > .01 && showEl.box;
   nbox.scale.setScalar(.6 + p.nbox * .4); nbox.userData.l.material.opacity = p.nbox * .8; nbox.userData.f.material.opacity = p.nbox * .05; nbox.visible = p.nbox > .01 && showEl.box; nbox.rotation.y = (1 - p.nbox) * 1.2;
@@ -963,11 +1029,9 @@ renderer.setAnimationLoop(() => {
   pulse = Math.max(0, pulse - dt * 1.6);
   const waitGlow = audioBlocked && hasAudio && renderer.xr.isPresenting ? .25 + .25 * Math.sin(T * 2.5) : 0;   // breathing light: press any button
   // the near light moves to the wearer's chest; the future light travels all the way in and ends there
-  camera.getWorldPosition(headP); camera.getWorldDirection(fwd); fwd.y = 0; if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1); fwd.normalize();
-  chestP.copy(headP).addScaledVector(fwd, .18); chestP.y -= .38;
   heartFar.set(0, 1.2, -1.6);
   heart.position.lerpVectors(heartFar, chestP, p.chest); heart.visible = showEl.heart;
-  heart.material.opacity = Math.min(1, p.glow * .55 * (.7 + level) + pulse * .6 + waitGlow); heart.scale.setScalar(.25 + p.glow * .35 + level * .2 + pulse * .25 + waitGlow * .3);
+  heart.material.opacity = Math.min(1, p.glow * .55 * (.7 + level) + pulse * .6 + waitGlow); heart.scale.setScalar((.25 + p.glow * .35 + level * .2 + pulse * .25 + waitGlow * .3) * (1 - p.chest * .55));   // smaller once it sits at your chest
   B.set(chestP.x, chestP.y + p.dist * .04 + Math.min(p.dist, 6) * .05, chestP.z - p.dist); fut.position.copy(B); fut.visible = showEl.future;
   fut.material.opacity = p.fut; fut.scale.setScalar(Math.min(2 + 4 * (1 - p.dist / 80), .35 + p.dist * .9) + Math.sin(T * .8) * .3 * Math.min(1, p.dist / 3));   // shrinks as it reaches your heart
   bloom.position.set(0, 1.6, -3); bloom.visible = showEl.bloom; bloom.material.opacity = p.bloom * .16; bloom.material.color.copy(col);
@@ -976,7 +1040,8 @@ renderer.setAnimationLoop(() => {
   ocean.visible = oceanVis > .01;
   if (ocean.visible) {
     const u = oceanMat.uniforms; u.uTime.value = T; u.uVis.value = Math.min(1, oceanVis * 1.2); u.uAmp.value = .35 + oceanVis * .75 + level * .8;
-    u.uBg.value.setRGB(p.bg[0], p.bg[1], p.bg[2]);
+    u.uSync.value = p.sync; u.uC.value.set(chestP.x, chestP.z);
+    const beat = (T / PULSE) % 1; if (beat < lastBeat) pulse = Math.max(pulse, .55 * oceanVis); lastBeat = beat;   // the heart light beats as each pulse leaves
   }
 
   const A = heart.position;
