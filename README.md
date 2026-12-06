@@ -31,6 +31,12 @@ Shortcuts while the menu is closed:
 
 On screen: **C** toggles captions, **T** toggles practice tips, **Space** plays / pauses, **F** is full screen.
 
+### The ocean, the lights and scene elements
+
+- From about 15:50 a dark, barely visible ocean rises around you in place of the old rings. Its waves follow the narration and the audio. Move a hand quickly to stir it, or point at the water and pull the trigger to send a ripple (on screen: click the water). It fades out when the two lights appear at 19:50.
+- From 20:50 the near light moves to your chest, and the future light travels all the way in and ends at your heart.
+- **Scene elements** (VR menu, or under the controls on screen) switches parts of the space on or off: the box, the old box, stars, ocean waves, heart light, future light, threads and the gold glow. **Only the two lights** keeps just the lights, threads and stars. Remembered on the device.
+
 ### Practice (tutorial) mode
 
 Switch between **Full meditation** and **Practice (tutorial)** on screen, or in VR by **holding a grip for about a second**. The choice is remembered.

@@ -64,6 +64,10 @@ body.idle{cursor:none}
 body.nodiag #diag{display:none}
 button[aria-pressed=true]{background:rgba(242,196,109,.18);border-color:rgba(242,196,109,.6)}
 #prac{display:grid;gap:10px;margin:4px 0 12px}
+#elDetails{margin:6px 0 10px;font-size:14px;color:var(--dim)}#elDetails summary{cursor:pointer;min-height:32px}
+#elems{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;padding-top:6px}
+.chk{display:flex;align-items:center;gap:8px;min-height:36px;color:var(--ink)}.chk input{width:20px;height:20px;accent-color:var(--gold)}
+#card.min #elDetails{display:none}
 #prac[hidden]{display:none}
 .fld{display:grid;gap:4px;font-size:14px;color:var(--dim)}
 .fld select,.fld input{font:16px Figtree,system-ui,sans-serif;min-height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink)}
@@ -105,6 +109,7 @@ body.practice #fname,body.practice #fullFiles,body.practice #preview,body.practi
   <input type="range" id="seek" min="0" max="2054" step="1" value="0" aria-label="Position" style="width:100%;accent-color:var(--gold)">
   <div class="file"><span id="clock">00:00</span> · <span id="phaseName">Arrive</span></div>
   <ol id="phases"></ol>
+  <details id="elDetails"><summary>Scene elements</summary><div id="elems"></div></details>
   <div id="note">Drag to look around on screen. In a headset, press Enter VR. The audio is not included: load your own copy of the recording. It is remembered on this device after the first time.</div>
 </section>
 
@@ -131,26 +136,26 @@ const DUR = 2054;
 // Scene keyframes, timed to the narration. All values blend smoothly between keys.
 // spread: how far the starfield reaches · stars: its brightness · box: the walls around you (opacity)
 // boxS: wall scale · glow: warm orb at the heart · wave: frequency rings · fut: future-light brightness
-// dist: its distance · past: the old box below · thread: connection lines · bloom: golden merge · nbox: the new box
+// dist: its distance (0 = at your heart) · chest: how far the near light has moved to your chest · past: the old box below · thread: connection lines · bloom: golden merge · nbox: the new box
 const K = [
- {t:0,   n:'Arrive',                   spread:.12,stars:.10,box:.9,boxS:1, glow:.25,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[5,5,12], col:[255,214,170]},
- {t:110, n:'Breath and body',          spread:.15,stars:.18,box:.9,boxS:1, glow:.55,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[7,6,14], col:[255,214,170]},
- {t:125, n:'Endless space',            spread:.6, stars:.45,box:.55,boxS:1.6,glow:.4,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[4,4,12], col:[210,220,255]},
- {t:250, n:'How far can awareness go', spread:3,  stars:.65,box:0, boxS:9, glow:.3, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[2,2,9],  col:[200,214,255]},
- {t:480, n:'Infinite depth',           spread:6,  stars:.5, box:0, boxS:9, glow:.2, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[1,1,6],  col:[190,200,255]},
- {t:640, n:'More of it, less of you',  spread:8,  stars:.28,box:0, boxS:9, glow:.1, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[0,0,3],  col:[180,190,240]},
- {t:780, n:'No body, no one, no thing',spread:9,  stars:.06,box:0, boxS:9, glow:.03,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[0,0,0],  col:[170,180,230]},
- {t:950, n:'Pure awareness',           spread:9,  stars:.08,box:0, boxS:9, glow:.05,wave:.1,fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[0,0,2],  col:[170,180,230]},
- {t:980, n:'Frequency of oneness',     spread:7,  stars:.35,box:0, boxS:9, glow:.3, wave:1, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,bg:[4,2,14], col:[150,220,230]},
- {t:1190,n:'Beyond space and time',    spread:7,  stars:.4, box:0, boxS:9, glow:.3, wave:.4,fut:.4,dist:70,past:.8,thread:0, bloom:0, nbox:0,bg:[5,3,16], col:[180,170,255]},
- {t:1250,n:'The future, resolved',     spread:7,  stars:.42,box:0, boxS:9, glow:.35,wave:.2,fut:1, dist:45,past:.8,thread:0, bloom:0, nbox:0,bg:[6,4,16], col:[220,200,255]},
- {t:1350,n:'Leave the box of your past',spread:7, stars:.42,box:0, boxS:9, glow:.4, wave:.2,fut:1, dist:40,past:0, thread:.2,bloom:0, nbox:0,bg:[7,5,16], col:[230,210,250]},
- {t:1440,n:'No separation',            spread:6,  stars:.45,box:0, boxS:9, glow:.5, wave:.1,fut:1, dist:28,past:0, thread:1, bloom:0, nbox:0,bg:[8,6,16], col:[245,220,230]},
- {t:1560,n:'Drawing it to you',        spread:5,  stars:.5, box:0, boxS:9, glow:.6, wave:.1,fut:1, dist:12,past:0, thread:1, bloom:.1,nbox:0,bg:[10,7,14],col:[255,225,200]},
- {t:1700,n:'One mind',                 spread:4,  stars:.55,box:0, boxS:9, glow:.8, wave:.3,fut:1, dist:4, past:0, thread:.6,bloom:.4,nbox:0,bg:[14,9,12],col:[255,215,160]},
- {t:1810,n:'Remember this feeling',    spread:3.5,stars:.6, box:0, boxS:9, glow:1,  wave:.5,fut:1, dist:1.6,past:0,thread:.2,bloom:1, nbox:0,bg:[22,14,10],col:[255,205,130]},
- {t:2000,n:'Return to a new body',     spread:.8, stars:.3, box:0, boxS:9, glow:.6, wave:0, fut:.6,dist:1.6,past:0,thread:0, bloom:.5,nbox:.9,bg:[16,12,14],col:[255,220,170]},
- {t:2054,n:'Open your eyes',           spread:.4, stars:.25,box:0, boxS:9, glow:.4, wave:0, fut:.3,dist:1.6,past:0,thread:0, bloom:.3,nbox:1, bg:[20,16,18],col:[255,225,185]},
+ {t:0,   n:'Arrive',                   spread:.12,stars:.10,box:.9,boxS:1, glow:.25,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[5,5,12], col:[255,214,170]},
+ {t:110, n:'Breath and body',          spread:.15,stars:.18,box:.9,boxS:1, glow:.55,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[7,6,14], col:[255,214,170]},
+ {t:125, n:'Endless space',            spread:.6, stars:.45,box:.55,boxS:1.6,glow:.4,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[4,4,12], col:[210,220,255]},
+ {t:250, n:'How far can awareness go', spread:3,  stars:.65,box:0, boxS:9, glow:.3, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[2,2,9],  col:[200,214,255]},
+ {t:480, n:'Infinite depth',           spread:6,  stars:.5, box:0, boxS:9, glow:.2, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[1,1,6],  col:[190,200,255]},
+ {t:640, n:'More of it, less of you',  spread:8,  stars:.28,box:0, boxS:9, glow:.1, wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[0,0,3],  col:[180,190,240]},
+ {t:780, n:'No body, no one, no thing',spread:9,  stars:.06,box:0, boxS:9, glow:.03,wave:0, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[0,0,0],  col:[170,180,230]},
+ {t:950, n:'Pure awareness',           spread:9,  stars:.08,box:0, boxS:9, glow:.05,wave:.1,fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[0,0,2],  col:[170,180,230]},
+ {t:980, n:'Frequency of oneness',     spread:7,  stars:.35,box:0, boxS:9, glow:.3, wave:1, fut:0, dist:80,past:0, thread:0, bloom:0, nbox:0,chest:0,bg:[4,2,14], col:[150,220,230]},
+ {t:1190,n:'Beyond space and time',    spread:7,  stars:.4, box:0, boxS:9, glow:.3, wave:0,fut:.4,dist:70,past:.8,thread:0, bloom:0, nbox:0,chest:0,bg:[5,3,16], col:[180,170,255]},
+ {t:1250,n:'The future, resolved',     spread:7,  stars:.42,box:0, boxS:9, glow:.35,wave:0,fut:1, dist:45,past:.8,thread:0, bloom:0, nbox:0,chest:1,bg:[6,4,16], col:[220,200,255]},
+ {t:1350,n:'Leave the box of your past',spread:7, stars:.42,box:0, boxS:9, glow:.4, wave:0,fut:1, dist:40,past:0, thread:.2,bloom:0, nbox:0,chest:1,bg:[7,5,16], col:[230,210,250]},
+ {t:1440,n:'No separation',            spread:6,  stars:.45,box:0, boxS:9, glow:.5, wave:0,fut:1, dist:28,past:0, thread:1, bloom:0, nbox:0,chest:1,bg:[8,6,16], col:[245,220,230]},
+ {t:1560,n:'Drawing it to you',        spread:5,  stars:.5, box:0, boxS:9, glow:.6, wave:0,fut:1, dist:12,past:0, thread:1, bloom:.1,nbox:0,chest:1,bg:[10,7,14],col:[255,225,200]},
+ {t:1700,n:'One mind',                 spread:4,  stars:.55,box:0, boxS:9, glow:.8, wave:0,fut:1, dist:4, past:0, thread:.6,bloom:.4,nbox:0,chest:1,bg:[14,9,12],col:[255,215,160]},
+ {t:1810,n:'Remember this feeling',    spread:3.5,stars:.6, box:0, boxS:9, glow:1,  wave:0,fut:1, dist:0,past:0,thread:.2,bloom:1, nbox:0,chest:1,bg:[22,14,10],col:[255,205,130]},
+ {t:2000,n:'Return to a new body',     spread:.8, stars:.3, box:0, boxS:9, glow:.6, wave:0, fut:.6,dist:0,past:0,thread:0, bloom:.5,nbox:.9,chest:1,bg:[16,12,14],col:[255,220,170]},
+ {t:2054,n:'Open your eyes',           spread:.4, stars:.25,box:0, boxS:9, glow:.4, wave:0, fut:.3,dist:0,past:0,thread:0, bloom:.3,nbox:1,chest:1,bg:[20,16,18],col:[255,225,185]},
 ];
 // Practice tips, one per scene: the skill the narration is training at that moment, and how
 // to practise it. Written for this app; shown for the first 40 s of each scene when tips are on.
@@ -476,6 +481,15 @@ $('seek').addEventListener('input', e => seek(+e.target.value));
 $('phases').addEventListener('click', e => { const li = e.target.closest('li'); if (li) seek(K[+li.dataset.i].t + .5); });
 
 applyModeUI();
+// Scene elements that can be switched off (remembered on this device)
+const EL = [['box', 'The box'], ['past', 'Old box'], ['stars', 'Stars'], ['waves', 'Ocean waves'], ['heart', 'Heart light'], ['future', 'Future light'], ['threads', 'Threads'], ['bloom', 'Gold glow']];
+const showEl = Object.assign(Object.fromEntries(EL.map(([k]) => [k, true])), (() => { try { return JSON.parse(localStorage.getItem('thebox-elements') || '{}'); } catch { return {}; } })());
+function setEl(k, on) {
+  showEl[k] = on; try { localStorage.setItem('thebox-elements', JSON.stringify(showEl)); } catch {}
+  const cb = document.getElementById('el-' + k); if (cb) cb.checked = on;
+}
+document.getElementById('elems').innerHTML = EL.map(([k, n]) => '<label class="chk"><input type="checkbox" id="el-' + k + '"' + (showEl[k] ? ' checked' : '') + '> ' + n + '</label>').join('');
+EL.forEach(([k]) => document.getElementById('el-' + k).addEventListener('change', e => setEl(k, e.target.checked)));
 // ---------- 3D ----------
 const clock = new THREE.Clock();
 const canvas = $('c');
@@ -524,9 +538,58 @@ const heart = sprite(0xffd9a8, .5);
 const fut = sprite(0xfff1d6, 4);
 const bloom = sprite(0xf2c46d, 30);
 
-// frequency rings
+// Ocean: a dark, barely visible sea around and below you (replaces the old white rings).
+// Waves rise with the narration's 'frequency' moments and with the audio, and you can make
+// ripples: move a hand quickly, point at the water and pull the trigger, or click it on screen.
+const OCEAN_Y = .45, MAXR = 6;
+const oceanMat = new THREE.ShaderMaterial({
+  uniforms: {uTime: {value: 0}, uAmp: {value: 0}, uVis: {value: 0}, uBg: {value: new THREE.Color()}, uRip: {value: Array.from({length: MAXR}, () => new THREE.Vector4(0, 0, -99, 0))}},
+  vertexShader: `
+    uniform float uTime, uAmp; uniform vec4 uRip[${MAXR}];
+    varying vec3 vN; varying vec3 vW; varying float vH;
+    float h(vec2 p) {
+      float y = 0.0;
+      y += sin(dot(p, vec2(0.9, 0.4)) * 0.55 + uTime * 0.9) * 0.22;
+      y += sin(dot(p, vec2(-0.3, 1.0)) * 0.85 + uTime * 1.25) * 0.12;
+      y += sin(dot(p, vec2(0.7, -0.7)) * 1.6 + uTime * 1.9) * 0.05;
+      y += sin(dot(p, vec2(-1.0, -0.2)) * 2.7 + uTime * 2.6) * 0.02;
+      y *= uAmp;
+      for (int i = 0; i < ${MAXR}; i++) {
+        float age = uTime - uRip[i].z; if (age < 0.0 || age > 9.0) continue;
+        float d = distance(p, uRip[i].xy), front = age * 2.2;
+        y += sin((d - front) * 3.2) * exp(-pow((d - front) / 1.1, 2.0)) * exp(-age * 0.45) * uRip[i].w * 0.35;
+      }
+      return y;
+    }
+    void main() {
+      vec4 w = modelMatrix * vec4(position, 1.0);
+      float e = 0.15, y = h(w.xz);
+      vN = normalize(vec3(h(w.xz - vec2(e, 0.0)) - h(w.xz + vec2(e, 0.0)), 2.0 * e, h(w.xz - vec2(0.0, e)) - h(w.xz + vec2(0.0, e))));
+      w.y += y; vW = w.xyz; vH = y;
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }`,
+  fragmentShader: `
+    uniform float uVis; uniform vec3 uBg; varying vec3 vN; varying vec3 vW; varying float vH;
+    void main() {
+      vec3 V = normalize(cameraPosition - vW);
+      float spec = pow(max(dot(reflect(-normalize(vec3(0.2, 0.6, -1.0)), vN), V), 0.0), 24.0);
+      float fres = pow(1.0 - max(dot(vN, V), 0.0), 3.0);
+      vec3 sea = uBg * 0.25 + vec3(0.05, 0.055, 0.075) * (spec * 0.9 + fres * 0.35 + max(vH, 0.0) * 0.15);   // near black, faint crests
+      float r = length(vW.xz), fade = smoothstep(38.0, 12.0, r);
+      gl_FragColor = vec4(mix(uBg, sea, fade * uVis), 1.0);
+    }`
+});
+const ocean = new THREE.Mesh(new THREE.PlaneGeometry(80, 80, 200, 200).rotateX(-Math.PI / 2), oceanMat);
+ocean.position.y = OCEAN_Y; ocean.visible = false; ocean.frustumCulled = false; scene.add(ocean);
+let ripI = 0;
+function ripple(x, z, strength = 1) {
+  if (!ocean.visible || !showEl.waves) return;
+  oceanMat.uniforms.uRip.value[ripI].set(x, z, oceanMat.uniforms.uTime.value, strength); ripI = (ripI + 1) % MAXR;
+}
+// legacy rings (kept off)
+
 const ringGeo = new THREE.BufferGeometry().setFromPoints(Array.from({length: 129}, (_, i) => { const a = i / 128 * Math.PI * 2; return new THREE.Vector3(Math.cos(a), 0, Math.sin(a)); }));
-const rings = Array.from({length: 5}, () => { const r = new THREE.Line(ringGeo, new THREE.LineBasicMaterial({color: 0x9fe3ea, ...add})); r.position.y = 1.2; scene.add(r); return r; });
+const rings = [];
 
 // connection threads from heart to future light
 const SEG = 48;
@@ -543,7 +606,14 @@ addEventListener('resize', resize); resize();
 
 // drag to look (screen mode)
 let yaw = 0, pitch = 0, drag = null;
-canvas.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY, yaw, pitch]; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointerdown', e => {
+  drag = [e.clientX, e.clientY, yaw, pitch]; canvas.setPointerCapture(e.pointerId);
+  if (ocean.visible) {   // click the water on screen to make a ripple
+    const ndc = new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), rcx = new THREE.Raycaster();
+    rcx.setFromCamera(ndc, camera); const d = rcx.ray.direction, o = rcx.ray.origin;
+    if (d.y < -.02) { const k = (OCEAN_Y - o.y) / d.y; ripple(o.x + d.x * k, o.z + d.z * k, 1.3); }
+  }
+});
 canvas.addEventListener('pointermove', e => { if (!drag) return; yaw = drag[2] + (e.clientX - drag[0]) * .004; pitch = Math.max(-1.3, Math.min(1.3, drag[3] + (e.clientY - drag[1]) * .004)); });
 canvas.addEventListener('pointerup', () => drag = null);
 
@@ -728,6 +798,7 @@ function drawMenu() {
   const c = menu.ctx, items = [];
   const btn = (id, x, y, w, h, label, on) => items.push({id, x, y, w, h, label, on});
   c.clearRect(0, 0, MW, MH);
+  if (menu.page === 'elements') return drawElements(c, items, btn);
   rr(c, 4, 4, MW - 8, MH - 8, 48); c.fillStyle = 'rgba(8,8,22,.78)'; c.fill(); c.strokeStyle = 'rgba(255,255,255,.18)'; c.lineWidth = 3; c.stroke();
   c.textBaseline = 'middle'; c.textAlign = 'left';
   c.fillStyle = '#eceaf6'; c.font = '500 76px "Cormorant Garamond", serif'; c.fillText('The Box', 60, 80);
@@ -762,8 +833,19 @@ function drawMenu() {
   c.fillText(hasAudio ? 'Audio: ' + audioName.slice(0, 48) : 'No audio loaded yet (practice works without it)', 60, 920);
   if (menuLoadHint) { c.fillStyle = '#f2c46d'; c.fillText('Load your files on the page, then press Enter VR.', 60, 965); }
   btn('load', 60, 1000, 520, 110, 'Load audio & captions'); btn('exit', 620, 1000, 520, 110, 'Exit VR');
-  btn('close', 60, 1150, 1080, 100, 'Close menu');
-  // draw buttons
+  btn('elems', 60, 1150, 520, 100, 'Scene elements'); btn('close', 620, 1150, 520, 100, 'Close menu');
+  menuButtons(c, items);
+}
+function drawElements(c, items, btn) {
+  rr(c, 4, 4, MW - 8, MH - 8, 48); c.fillStyle = 'rgba(8,8,22,.78)'; c.fill(); c.strokeStyle = 'rgba(255,255,255,.18)'; c.lineWidth = 3; c.stroke();
+  c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillStyle = '#eceaf6'; c.font = '500 76px "Cormorant Garamond", serif'; c.fillText('Scene elements', 60, 80);
+  c.font = '500 34px Figtree, system-ui, sans-serif'; c.fillStyle = 'rgba(236,234,246,.6)'; c.fillText('Switch parts of the space on or off. Remembered on this headset.', 60, 150);
+  EL.forEach(([k, n], i) => btn('el:' + k, 60 + (i % 2) * 560, 200 + Math.floor(i / 2) * 140, 520, 115, n + (showEl[k] ? '  ·  on' : '  ·  off'), showEl[k]));
+  btn('elAll', 60, 790, 520, 100, 'All on'); btn('elCalm', 620, 790, 520, 100, 'Only the two lights');
+  btn('elBack', 60, 1150, 1080, 100, '‹  Back');
+  menuButtons(c, items);
+}
+function menuButtons(c, items) {
   for (const it of items) {
     const hov = menu.hover.includes(it.id);
     if (it.id === 'bar') {
@@ -779,6 +861,7 @@ function drawMenu() {
   menu.items = items; menu.tex.needsUpdate = true; menu.dirty = false;
 }
 function openMenu(open) {
+  if (open) menu.page = 'main';
   menu.open = open; menu.mesh.visible = open; menu.dirty = true; pulse = 1;
   if (open) {   // place it once, in front of you, slightly below eye level
     camera.getWorldPosition(headP); camera.getWorldDirection(fwd); fwd.y = 0; if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1); fwd.normalize();
@@ -813,6 +896,11 @@ function menuPress(id, u) {
     }
     case 'exit': { const ses = renderer.xr.getSession(); if (ses) ses.end().catch(() => {}); break; }
     case 'close': openMenu(false); break;
+    case 'elems': menu.page = 'elements'; break;
+    case 'elBack': menu.page = 'main'; break;
+    case 'elAll': EL.forEach(([k]) => setEl(k, true)); break;
+    case 'elCalm': EL.forEach(([k]) => setEl(k, k === 'heart' || k === 'future' || k === 'threads' || k === 'stars')); break;
+    default: if (id.startsWith('el:')) { const k = id.slice(3); setEl(k, !showEl[k]); }
   }
   menu.dirty = true;
 }
@@ -823,7 +911,13 @@ const rays = [0, 1].map(i => {
   const line = new THREE.Line(rayGeo, new THREE.LineBasicMaterial({color: 0xf2c46d, transparent: true, opacity: .7, depthTest: false}));
   line.renderOrder = 1001; line.visible = false; line.scale.z = 3; ctl.add(line); scene.add(ctl);
   const r = {ctl, line, hit: null};
-  ctl.addEventListener('select', () => { if (menu.open && r.hit) menuPress(r.hit.id, r.hit.u); });
+  ctl.addEventListener('select', () => {
+    if (menu.open) { if (r.hit) menuPress(r.hit.id, r.hit.u); return; }
+    if (!ocean.visible) return;   // point at the water and pull the trigger: a ripple where the ray meets it
+    rotM.identity().extractRotation(ctl.matrixWorld);
+    const o = new THREE.Vector3().setFromMatrixPosition(ctl.matrixWorld), d = new THREE.Vector3(0, 0, -1).applyMatrix4(rotM);
+    if (d.y < -.05) { const k = (OCEAN_Y - o.y) / d.y; ripple(o.x + d.x * k, o.z + d.z * k, 1.3); }
+  });
   return r;
 });
 const rc = new THREE.Raycaster(), rotM = new THREE.Matrix4();
@@ -844,7 +938,8 @@ function updateRays() {
   });
 }
 let menuRedrawAt = 0;
-let level = 0, lastCap = -1, lastPh = -1, wasXR = false, inXRprev = false;
+let level = 0, lastCap = -1, lastPh = -1, wasXR = false, inXRprev = false, oceanVis = 0;
+const chestP = new THREE.Vector3(), heartFar = new THREE.Vector3(), lastHand = [new THREE.Vector3(), new THREE.Vector3()], handP = new THREE.Vector3();
 const B = new THREE.Vector3(), tmp = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(.1, clock.getDelta()), T = clock.elapsedTime;
@@ -856,22 +951,33 @@ renderer.setAnimationLoop(() => {
 
   renderer.setClearColor(new THREE.Color(...p.bg));
   const col = new THREE.Color(...p.col);
+  stars.visible = showEl.stars;
   stars.scale.setScalar(p.spread); stars.rotation.y += dt * .004; stars.rotation.x = Math.sin(T * .03) * .05;
   starMat.opacity = p.stars * (.85 + level * .6); starMat.color.copy(col); starMat.size = .015 + .012 * p.spread;
 
-  box.scale.setScalar(p.boxS); box.userData.l.material.opacity = p.box; box.userData.f.material.opacity = p.box * .02; box.visible = p.box > .01;
-  nbox.scale.setScalar(.6 + p.nbox * .4); nbox.userData.l.material.opacity = p.nbox * .8; nbox.userData.f.material.opacity = p.nbox * .05; nbox.visible = p.nbox > .01; nbox.rotation.y = (1 - p.nbox) * 1.2;
-  past.visible = p.past > .01; past.userData.l.material.opacity = p.past * .7;
+  box.scale.setScalar(p.boxS); box.userData.l.material.opacity = p.box; box.userData.f.material.opacity = p.box * .02; box.visible = p.box > .01 && showEl.box;
+  nbox.scale.setScalar(.6 + p.nbox * .4); nbox.userData.l.material.opacity = p.nbox * .8; nbox.userData.f.material.opacity = p.nbox * .05; nbox.visible = p.nbox > .01 && showEl.box; nbox.rotation.y = (1 - p.nbox) * 1.2;
+  past.visible = p.past > .01 && showEl.past; past.userData.l.material.opacity = p.past * .7;
   past.position.set(-6, -2 - (1 - p.past) * 10, -24); past.rotation.y = T * .05;
 
   pulse = Math.max(0, pulse - dt * 1.6);
   const waitGlow = audioBlocked && hasAudio && renderer.xr.isPresenting ? .25 + .25 * Math.sin(T * 2.5) : 0;   // breathing light: press any button
-  heart.position.set(0, 1.2, -1.6); heart.material.opacity = Math.min(1, p.glow * .55 * (.7 + level) + pulse * .6 + waitGlow); heart.scale.setScalar(.25 + p.glow * .35 + level * .2 + pulse * .25 + waitGlow * .3);
-  B.set(0, 1.5 + p.dist * .04, -p.dist); fut.position.copy(B);
-  fut.material.opacity = p.fut; fut.scale.setScalar(2 + 4 * (1 - p.dist / 80) + Math.sin(T * .8) * .3);
-  bloom.position.set(0, 1.6, -3); bloom.material.opacity = p.bloom * .16; bloom.material.color.copy(col);
+  // the near light moves to the wearer's chest; the future light travels all the way in and ends there
+  camera.getWorldPosition(headP); camera.getWorldDirection(fwd); fwd.y = 0; if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1); fwd.normalize();
+  chestP.copy(headP).addScaledVector(fwd, .18); chestP.y -= .38;
+  heartFar.set(0, 1.2, -1.6);
+  heart.position.lerpVectors(heartFar, chestP, p.chest); heart.visible = showEl.heart;
+  heart.material.opacity = Math.min(1, p.glow * .55 * (.7 + level) + pulse * .6 + waitGlow); heart.scale.setScalar(.25 + p.glow * .35 + level * .2 + pulse * .25 + waitGlow * .3);
+  B.set(chestP.x, chestP.y + p.dist * .04 + Math.min(p.dist, 6) * .05, chestP.z - p.dist); fut.position.copy(B); fut.visible = showEl.future;
+  fut.material.opacity = p.fut; fut.scale.setScalar(Math.min(2 + 4 * (1 - p.dist / 80), .35 + p.dist * .9) + Math.sin(T * .8) * .3 * Math.min(1, p.dist / 3));   // shrinks as it reaches your heart
+  bloom.position.set(0, 1.6, -3); bloom.visible = showEl.bloom; bloom.material.opacity = p.bloom * .16; bloom.material.color.copy(col);
 
-  rings.forEach((r, i) => { const ph = ((T / 9) + i / rings.length) % 1; r.scale.setScalar(.6 + ph * 40); r.material.opacity = p.wave * (1 - ph) * .7 * (.7 + level); });
+  oceanVis += ((showEl.waves ? p.wave : 0) - oceanVis) * Math.min(1, dt * 1.5);
+  ocean.visible = oceanVis > .01;
+  if (ocean.visible) {
+    const u = oceanMat.uniforms; u.uTime.value = T; u.uVis.value = Math.min(1, oceanVis * 1.2); u.uAmp.value = .35 + oceanVis * .75 + level * .8;
+    u.uBg.value.setRGB(p.bg[0], p.bg[1], p.bg[2]);
+  }
 
   const A = heart.position;
   threads.forEach((l, k) => {
@@ -880,7 +986,7 @@ renderer.setAnimationLoop(() => {
       const u = i / (SEG - 1), bulge = Math.sin(Math.PI * u) * (.4 + p.dist * .05);
       tmp.lerpVectors(A, B, u); tmp.x += Math.cos(ang + u * 3) * bulge; tmp.y += Math.sin(ang + u * 3) * bulge; a.setXYZ(i, tmp.x, tmp.y, tmp.z);
     }
-    a.needsUpdate = true; l.material.opacity = p.thread * .5; l.visible = p.thread > .01;
+    a.needsUpdate = true; l.material.opacity = p.thread * .5; l.visible = p.thread > .01 && showEl.threads;
   });
 
   if (!renderer.xr.isPresenting) { camera.rotation.set(-pitch, -yaw, 0, 'YXZ'); }
@@ -919,6 +1025,11 @@ renderer.setAnimationLoop(() => {
   if (inXR) {
     follow(cap, 2.2, .55, dt, !wasXR); follow(coach, 2.3, .17, dt, !wasXR); follow(tip, 2.2, .25, dt, !wasXR); follow(note, 2.4, -.05, dt, !wasXR);
     const ses = renderer.xr.getSession(); if (ses) pollPads(ses, dt);
+    if (ocean.visible) rays.forEach((r, i) => {   // a quick hand movement stirs the water beneath it
+      handP.setFromMatrixPosition(r.ctl.matrixWorld);
+      const v = handP.distanceTo(lastHand[i]) / Math.max(dt, 1e-3); lastHand[i].copy(handP);
+      if (v > 1.4 && v < 20 && T - (r.lastRip || 0) > .35) { ripple(handP.x, handP.z, Math.min(1.6, v / 2.5)); r.lastRip = T; }
+    });
     if (menu.open) { coach.mesh.visible = false; capMesh.visible = false; updateRays(); if (menu.dirty || T > menuRedrawAt) { drawMenu(); menuRedrawAt = T + .5; } }
   }
   wasXR = inXR;
