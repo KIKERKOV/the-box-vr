@@ -594,51 +594,64 @@ const bloom = sprite(0xf2c46d, 30);
 // Waves rise with the narration's 'frequency' moments and with the audio, and you can make
 // ripples: move a hand quickly, point at the water and pull the trigger, or click it on screen.
 const OCEAN_Y = .45, MAXR = 6;
-const PULSE = 4.2, PSPEED = 2.4;   // a heart pulse every 4.2 s, travelling 2.4 m/s across the water
+const PULSE = 4.2, PSPEED = 2.4, MAXP = 8;   // a heart pulse every 4.2 s, travelling 2.4 m/s across the water
 const oceanMat = new THREE.ShaderMaterial({
-  uniforms: {uTime: {value: 0}, uAmp: {value: 0}, uVis: {value: 0}, uSync: {value: 0}, uC: {value: new THREE.Vector2()},
+  transparent: true, depthWrite: false,
+  uniforms: {uTime: {value: 0}, uAmp: {value: 0}, uVis: {value: 0}, uSync: {value: 0},
+             uP: {value: Array.from({length: MAXP}, () => new THREE.Vector3(0, 0, -99))},
              uRip: {value: Array.from({length: MAXR}, () => new THREE.Vector4(0, 0, -99, 0))}},
   vertexShader: `
-    uniform float uTime, uAmp, uSync; uniform vec2 uC; uniform vec4 uRip[${MAXR}];
+    uniform float uTime, uAmp, uSync; uniform vec3 uP[${MAXP}]; uniform vec4 uRip[${MAXR}];
     varying vec3 vW; varying float vH, vRip;
     const float P = ${PULSE.toFixed(2)}, V = ${PSPEED.toFixed(2)}, TAU = 6.2831853;
     float swell(vec2 p) {   // the sea's own swell, rolling in from the horizon
       return sin(dot(p, vec2(0.9, 0.4)) * 0.55 + uTime * 0.9) * 0.22 + sin(dot(p, vec2(-0.3, 1.0)) * 0.85 + uTime * 1.25) * 0.12
            + sin(dot(p, vec2(0.7, -0.7)) * 1.6 + uTime * 1.9) * 0.05;
     }
-    float heart(vec2 p) {   // the same energy, now moving outward in step with your pulses
-      float r = distance(p, uC);
-      return sin((r / V - uTime) * TAU / P) * 0.26 * smoothstep(0.0, 2.0, r);
-    }
-    float h(vec2 p, out float rip) {
-      float y = mix(swell(p), heart(p), uSync) * uAmp; rip = 0.0;
-      for (int i = 0; i < ${MAXR}; i++) {
-        float age = uTime - uRip[i].z; if (age < 0.0 || age > 9.0) continue;
-        float d = distance(p, uRip[i].xy), front = age * 2.2, env = exp(-pow((d - front) / 1.1, 2.0)) * exp(-age * 0.45) * uRip[i].w;
-        y += sin((d - front) * 3.2) * env * 0.35; rip += env;
+    float heart(vec2 p) {   // each pulse carries one full wave outward from the point where it left your chest
+      float y = 0.0;
+      for (int i = 0; i < ${MAXP}; i++) {
+        float age = uTime - uP[i].z, r = distance(p, uP[i].xy), back = (age - P) * V;
+        if (age < 0.0 || r > age * V || r < back) continue;   // outside this pulse's one wavelength
+        y += sin(6.2831853 * (age - r / V) / P) * 0.26 * smoothstep(0.0, 2.0, r);   // zero at both ends: seamless between pulses
       }
       return y;
     }
     void main() {
       vec4 w = modelMatrix * vec4(position, 1.0);
-      float r; w.y += h(w.xz, r); vW = w.xyz; vH = w.y - modelMatrix[3].y; vRip = r;
+      float y = mix(swell(w.xz), heart(w.xz), uSync) * uAmp, rip = 0.0;
+      for (int i = 0; i < ${MAXR}; i++) {
+        float age = uTime - uRip[i].z; if (age < 0.0 || age > 9.0) continue;
+        float d = distance(w.xz, uRip[i].xy), front = age * 2.2, env = exp(-pow((d - front) / 1.1, 2.0)) * exp(-age * 0.45) * uRip[i].w;
+        y += sin((d - front) * 3.2) * env * 0.35; rip += env;
+      }
+      w.y += y; vW = w.xyz; vH = y; vRip = rip;
       gl_Position = projectionMatrix * viewMatrix * w;
     }`,
   fragmentShader: `
-    uniform float uTime, uVis, uAmp; uniform vec2 uC; varying vec3 vW; varying float vH, vRip;
-    const float P = ${PULSE.toFixed(2)}, V = ${PSPEED.toFixed(2)};
+    uniform float uTime, uVis, uAmp; uniform vec3 uP[${MAXP}]; varying vec3 vW; varying float vH, vRip;
+    const float V = ${PSPEED.toFixed(2)};
     void main() {
-      float r = distance(vW.xz, uC);
-      // the pulse fronts: thin rings leaving your chest every P seconds
-      float f = fract(uTime / P - r / (V * P)), d = min(f, 1.0 - f) * V * P;
-      float ring = exp(-pow(d / 0.28, 2.0)) * exp(-r * 0.05) * smoothstep(0.3, 1.2, r);
-      float crest = pow(clamp(vH / (0.3 * max(uAmp, 0.3)), 0.0, 1.0), 6.0);   // only the very tops of the waves
-      float fade = smoothstep(40.0, 10.0, length(vW.xz - uC));
-      float g = (ring * 0.32 + crest * 0.05 + vRip * 0.2) * fade * uVis;
-      gl_FragColor = vec4(vec3(0.62, 0.74, 1.0) * g, 1.0);   // black sea, faint cool glow
+      float ring = 0.0;
+      for (int i = 0; i < ${MAXP}; i++) {   // the glowing front of each pulse
+        float age = uTime - uP[i].z; if (age < 0.0) continue;
+        float r = distance(vW.xz, uP[i].xy), d = r - age * V;
+        float aa = max(0.28, fwidth(r) * 1.6);   // never thinner than about a pixel: no shimmer far away
+        ring += exp(-pow(d / aa, 2.0)) * (0.28 / aa) * exp(-r * 0.05) * smoothstep(0.3, 1.2, r) * (0.45 + 0.55 * smoothstep(1.0, 5.0, r)) * smoothstep(0.0, 0.6, age);   // softer right beside you
+      }
+      float crest = smoothstep(0.55, 1.0, clamp(vH / (0.3 * max(uAmp, 0.3)), 0.0, 1.0));   // only the very tops of the waves, softly
+      float fade = smoothstep(40.0, 10.0, length(vW.xz - cameraPosition.xz));
+      float g = min(1.0, ring * 0.32 + crest * 0.04 + vRip * 0.2);
+      gl_FragColor = vec4(vec3(0.62, 0.74, 1.0) * g, uVis * fade);   // black sea that fades in, faint cool glow
     }`
 });
-const ocean = new THREE.Mesh(new THREE.PlaneGeometry(80, 80, 200, 200).rotateX(-Math.PI / 2), oceanMat);
+// A round sea, with vertices packed close around you and spread out towards the horizon
+const oceanGeo = new THREE.RingGeometry(.001, 1, 288, 180);
+{ const pa = oceanGeo.attributes.position;
+  for (let i = 0; i < pa.count; i++) { const x = pa.getX(i), y = pa.getY(i), r = Math.hypot(x, y), r2 = 42 * Math.pow(r, 1.8); if (r > 0) pa.setXY(i, x / r * r2, y / r * r2); }
+  oceanGeo.rotateX(-Math.PI / 2); }
+const ocean = new THREE.Mesh(oceanGeo, oceanMat);
+ocean.renderOrder = 2;
 ocean.position.y = OCEAN_Y; ocean.visible = false; ocean.frustumCulled = false; scene.add(ocean);
 let ripI = 0;
 function ripple(x, z, strength = 1) {
@@ -1001,8 +1014,8 @@ function updateRays() {
   });
 }
 let menuRedrawAt = 0;
-let level = 0, lastCap = -1, lastPh = -1, wasXR = false, inXRprev = false, oceanVis = 0, lastBeat = 0;
-const chestP = new THREE.Vector3(), heartFar = new THREE.Vector3(), lastHand = [new THREE.Vector3(), new THREE.Vector3()], handP = new THREE.Vector3();
+let level = 0, lastCap = -1, lastPh = -1, wasXR = false, inXRprev = false, oceanVis = 0, lastBeat = 0, pulseI = 0;
+const chestP = new THREE.Vector3(), chestGoal = new THREE.Vector3(), gaze = new THREE.Vector3(), heartFar = new THREE.Vector3(), lastHand = [new THREE.Vector3(), new THREE.Vector3()], handP = new THREE.Vector3();
 const B = new THREE.Vector3(), tmp = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(.1, clock.getDelta()), T = clock.elapsedTime;
@@ -1015,7 +1028,11 @@ renderer.setAnimationLoop(() => {
   const k0 = 1 - p.black; renderer.setClearColor(new THREE.Color(p.bg[0] * k0, p.bg[1] * k0, p.bg[2] * k0));
   const col = new THREE.Color(...p.col);
   camera.getWorldPosition(headP); camera.getWorldDirection(fwd); fwd.y = 0; if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1); fwd.normalize();
-  chestP.copy(headP).addScaledVector(fwd, .18); chestP.y -= .38;
+  // The headset sits ~9 cm in front of the neck's pivot along your gaze. Step back to the neck,
+  // then down to the middle of the chest, so the light stays inside your chest when you look down.
+  camera.getWorldDirection(gaze);
+  chestGoal.copy(headP).addScaledVector(gaze, -.09); chestGoal.y -= .07 + .27; chestGoal.addScaledVector(fwd, .06);
+  if (chestP.lengthSq() === 0) chestP.copy(chestGoal); else chestP.lerp(chestGoal, Math.min(1, dt * 6));
   stars.visible = showEl.stars;
   updateBreath(dt);
   stars.scale.setScalar(p.spread * (1 - breathFx * (breath - .5) * .7));   // inhale: stars draw closer; exhale: they drift away stars.rotation.y += dt * .004; stars.rotation.x = Math.sin(T * .03) * .05;
@@ -1031,17 +1048,22 @@ renderer.setAnimationLoop(() => {
   // the near light moves to the wearer's chest; the future light travels all the way in and ends there
   heartFar.set(0, 1.2, -1.6);
   heart.position.lerpVectors(heartFar, chestP, p.chest); heart.visible = showEl.heart;
-  heart.material.opacity = Math.min(1, p.glow * .55 * (.7 + level) + pulse * .6 + waitGlow); heart.scale.setScalar((.25 + p.glow * .35 + level * .2 + pulse * .25 + waitGlow * .3) * (1 - p.chest * .55));   // smaller once it sits at your chest
+  heart.material.opacity = Math.min(1, p.glow * .55 * (.7 + level) + pulse * .6 + waitGlow); heart.scale.setScalar((.25 + p.glow * .35 + level * .2 + pulse * .25 + waitGlow * .3) * (1 - p.chest * .7));   // small and soft once it sits inside your chest
   B.set(chestP.x, chestP.y + p.dist * .04 + Math.min(p.dist, 6) * .05, chestP.z - p.dist); fut.position.copy(B); fut.visible = showEl.future;
-  fut.material.opacity = p.fut; fut.scale.setScalar(Math.min(2 + 4 * (1 - p.dist / 80), .35 + p.dist * .9) + Math.sin(T * .8) * .3 * Math.min(1, p.dist / 3));   // shrinks as it reaches your heart
+  fut.material.opacity = p.fut; fut.scale.setScalar(Math.min(2 + 4 * (1 - p.dist / 80), .16 + p.dist * .9) + Math.sin(T * .8) * .3 * Math.min(1, p.dist / 3));   // shrinks as it reaches your heart
   bloom.position.set(0, 1.6, -3); bloom.visible = showEl.bloom; bloom.material.opacity = p.bloom * .16; bloom.material.color.copy(col);
 
   oceanVis += ((showEl.waves ? p.wave : 0) - oceanVis) * Math.min(1, dt * 1.5);
-  ocean.visible = oceanVis > .01;
+  ocean.visible = oceanVis > .002;
   if (ocean.visible) {
     const u = oceanMat.uniforms; u.uTime.value = T; u.uVis.value = Math.min(1, oceanVis * 1.2); u.uAmp.value = .35 + oceanVis * .75 + level * .8;
-    u.uSync.value = p.sync; u.uC.value.set(chestP.x, chestP.z);
-    const beat = (T / PULSE) % 1; if (beat < lastBeat) pulse = Math.max(pulse, .55 * oceanVis); lastBeat = beat;   // the heart light beats as each pulse leaves
+    u.uSync.value = p.sync;
+    const beat = (T / PULSE) % 1;
+    if (beat < lastBeat) {   // a new pulse leaves the heart: it keeps the point it left from, so moving your head never shifts the rings
+      u.uP.value[pulseI].set(chestP.x, chestP.z, T); pulseI = (pulseI + 1) % MAXP;
+      pulse = Math.max(pulse, .55 * oceanVis);   // and the heart light beats
+    }
+    lastBeat = beat;
   }
 
   const A = heart.position;
